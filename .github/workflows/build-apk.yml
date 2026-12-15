@@ -1,0 +1,64 @@
+name: Build APK
+
+on:
+  push:
+    branches: ['**']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      # A fixed debug key, so that each new build installs over the previous one
+      # instead of failing with "signature mismatch".
+      - name: Use fixed debug signing key
+        run: |
+          mkdir -p ~/.android
+          cp ci/debug.keystore ~/.android/debug.keystore
+
+      - name: Build debug APK
+        run: ./gradlew --no-daemon --stacktrace assembleNonRoot_gameDebug
+
+      - name: Collect APK
+        run: |
+          APK=$(ls app/build/outputs/apk/nonRoot_game/debug/*arm64-v8a*.apk | head -1)
+          echo "Built: $APK"
+          cp "$APK" artmobile-input.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: artmobile-input
+          path: artmobile-input.apk
+
+      # Publish to a fixed release so the phone can download it from one stable link:
+      # https://github.com/<owner>/<repo>/releases/download/dev/artmobile-input.apk
+      - name: Publish to "dev" release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete dev --yes --cleanup-tag || true
+          gh release create dev artmobile-input.apk \
+            --target "$GITHUB_SHA" \
+            --title "Свежая сборка (${GITHUB_REF_NAME}, ${GITHUB_SHA::7})" \
+            --notes "Автосборка из ветки ${GITHUB_REF_NAME}. Установи artmobile-input.apk на телефон."
+
+      # Runs after publishing, so a failing test never blocks the APK
+      - name: Unit tests (flexible controls)
+        run: ./gradlew --no-daemon testNonRoot_gameDebugUnitTest --tests 'com.limelight.binding.input.flex.*'

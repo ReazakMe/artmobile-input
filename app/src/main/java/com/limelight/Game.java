@@ -34,6 +34,11 @@ import com.limelight.nvstream.StreamConfiguration;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.NvApp;
 import com.limelight.nvstream.http.NvHTTP;
+import com.limelight.binding.input.flex.FlexEngine;
+import com.limelight.binding.input.flex.FlexInputView;
+import com.limelight.binding.input.flex.FlexOutput;
+import com.limelight.binding.input.flex.FlexProfile;
+import com.limelight.binding.input.flex.FlexProfileStore;
 import com.limelight.nvstream.input.KeyboardPacket;
 import com.limelight.nvstream.input.MouseButtonPacket;
 import com.limelight.nvstream.jni.MoonBridge;
@@ -106,6 +111,8 @@ import android.view.inputmethod.InputMethodManager;
 import android.widget.TextView;
 import android.widget.Toast;
 import android.widget.ImageButton;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.app.NotificationManagerCompat;
@@ -741,8 +748,8 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
             // of gamepads removed and replugged at runtime.
             gamepadMask = 1;
         }
-        if (prefConfig.onscreenController) {
-            // If we're using OSC, always set at least gamepad 1.
+        if (prefConfig.onscreenController || prefConfig.flexInput) {
+            // If we're using OSC (or the flexible touch layer), always set at least gamepad 1.
             gamepadMask |= 1;
         }
 
@@ -847,6 +854,11 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
         //特殊按键屏幕布局
         if(prefConfig.enableKeyboard){
             initKeyboardController();
+        }
+
+        // ArtMobile: flexible full-screen touch input
+        if (prefConfig.flexInput) {
+            initFlexInput();
         }
 
         if (!decoderRenderer.isAvcSupported()) {
@@ -1141,6 +1153,215 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
         prefConfig.onscreenController= virtualController.switchShowHide() != 0;
     }
 
+    // ---------------- ArtMobile: flexible touch input ----------------
+
+    private FlexInputView flexInputView;
+    private FlexProfileStore flexProfileStore;
+
+    private final ActivityResultLauncher<String[]> flexImportLauncher =
+            registerForActivityResult(new ActivityResultContracts.OpenDocument(), this::onFlexProfilePicked);
+
+    private final ActivityResultLauncher<String> flexExportLauncher =
+            registerForActivityResult(new ActivityResultContracts.CreateDocument("application/json"), this::onFlexExportTarget);
+
+    private final FlexOutput flexOutput = new FlexOutput() {
+        @Override
+        public void sendKey(short vk, boolean down, byte modifiers) {
+            if (conn == null || !connected) {
+                return;
+            }
+            conn.sendKeyboardInput((short) (0x8000 | (vk & 0xFF)),
+                    down ? KeyboardPacket.KEY_DOWN : KeyboardPacket.KEY_UP, modifiers, (byte) 0);
+        }
+
+        @Override
+        public void sendMouseMove(int dx, int dy) {
+            if (conn == null || !connected) {
+                return;
+            }
+            conn.sendMouseMove((short) dx, (short) dy);
+        }
+
+        @Override
+        public void sendMouseButton(byte button, boolean down) {
+            if (conn == null || !connected) {
+                return;
+            }
+            if (down) {
+                conn.sendMouseButtonDown(button);
+            } else {
+                conn.sendMouseButtonUp(button);
+            }
+        }
+
+        @Override
+        public void sendScroll(short amount) {
+            if (conn == null || !connected) {
+                return;
+            }
+            conn.sendMouseHighResScroll(amount);
+        }
+
+        @Override
+        public void sendGamepad(int buttonFlags, byte leftTrigger, byte rightTrigger,
+                                short leftStickX, short leftStickY, short rightStickX, short rightStickY) {
+            if (controllerHandler == null || !connected) {
+                return;
+            }
+            controllerHandler.reportOscState(buttonFlags, leftStickX, leftStickY,
+                    rightStickX, rightStickY, leftTrigger, rightTrigger);
+        }
+    };
+
+    private FlexProfileStore flexStore() {
+        if (flexProfileStore == null) {
+            flexProfileStore = new FlexProfileStore(this);
+        }
+        return flexProfileStore;
+    }
+
+    private void initFlexInput() {
+        if (flexInputView != null) {
+            flexInputView.setLayerVisible(true);
+            return;
+        }
+        flexInputView = new FlexInputView(this, new FlexEngine(flexOutput));
+        flexInputView.setProfile(flexStore().selected());
+        // Right above the video, below the menu button and other overlays
+        ViewGroup root = (ViewGroup) rootView;
+        int index = root.indexOfChild(streamContainer) + 1;
+        root.addView(flexInputView, index, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    public boolean isFlexInputShown() {
+        return flexInputView != null && flexInputView.isLayerVisible();
+    }
+
+    private void setFlexInputEnabled(boolean enable) {
+        if (enable) {
+            initFlexInput();
+        } else if (flexInputView != null) {
+            flexInputView.setLayerVisible(false);
+        }
+        prefConfig.flexInput = enable;
+        PreferenceManager.getDefaultSharedPreferences(this).edit()
+                .putBoolean(FlexProfileStore.PREF_ENABLED, enable).apply();
+    }
+
+    public void toggleFlexInput() {
+        boolean enable = !isFlexInputShown();
+        setFlexInputEnabled(enable);
+        if (enable) {
+            Toast.makeText(this, getString(R.string.flex_enabled_toast, flexInputView.getProfile().name), Toast.LENGTH_SHORT).show();
+        } else {
+            Toast.makeText(this, R.string.flex_disabled_toast, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void applyFlexProfile(FlexProfile p) {
+        flexStore().select(p.name);
+        if (!isFlexInputShown()) {
+            setFlexInputEnabled(true);
+        }
+        flexInputView.setProfile(p);
+        Toast.makeText(this, getString(R.string.flex_enabled_toast, p.name), Toast.LENGTH_SHORT).show();
+    }
+
+    /** In-game menu: turn the layer on/off, pick a profile, import or export one. */
+    public void showFlexInputMenu() {
+        final java.util.List<FlexProfile> profiles = flexStore().all();
+        final String current = isFlexInputShown() ? flexInputView.getProfile().name : null;
+        final java.util.List<String> labels = new java.util.ArrayList<>();
+        final java.util.List<Runnable> actions = new java.util.ArrayList<>();
+
+        labels.add(getString(isFlexInputShown() ? R.string.flex_disable : R.string.flex_enable));
+        actions.add(this::toggleFlexInput);
+
+        for (final FlexProfile p : profiles) {
+            boolean mine = flexStore().isUserProfile(p.name);
+            labels.add((p.name.equals(current) ? "✓ " : "    ") + p.name + (mine ? "  ★" : ""));
+            actions.add(() -> applyFlexProfile(p));
+        }
+
+        labels.add(getString(R.string.flex_import));
+        actions.add(() -> flexImportLauncher.launch(new String[]{"application/json", "text/plain", "application/octet-stream"}));
+
+        if (isFlexInputShown()) {
+            labels.add(getString(R.string.flex_export));
+            actions.add(() -> flexExportLauncher.launch(flexInputView.getProfile().name + ".json"));
+        }
+
+        boolean hasUser = false;
+        for (FlexProfile p : profiles) {
+            if (flexStore().isUserProfile(p.name)) {
+                hasUser = true;
+                break;
+            }
+        }
+        if (hasUser) {
+            labels.add(getString(R.string.flex_delete));
+            actions.add(this::showFlexDeleteMenu);
+        }
+
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.flex_menu_title)
+                .setItems(labels.toArray(new String[0]), (d, which) -> actions.get(which).run())
+                .setNegativeButton(R.string.game_menu_cancel, null)
+                .show();
+    }
+
+    private void showFlexDeleteMenu() {
+        final java.util.List<FlexProfile> mine = flexStore().userProfiles();
+        final String[] names = new String[mine.size()];
+        for (int i = 0; i < names.length; i++) {
+            names[i] = mine.get(i).name;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.flex_delete)
+                .setItems(names, (d, which) -> {
+                    flexStore().delete(names[which]);
+                    if (isFlexInputShown() && flexInputView.getProfile().name.equals(names[which])) {
+                        FlexProfile fallback = flexStore().presets().get(0);
+                        applyFlexProfile(fallback);
+                    }
+                })
+                .setNegativeButton(R.string.game_menu_cancel, null)
+                .show();
+    }
+
+    private void onFlexProfilePicked(android.net.Uri uri) {
+        if (uri == null) {
+            return;
+        }
+        try {
+            String json = FlexProfileStore.readAll(getContentResolver().openInputStream(uri));
+            FlexProfile p = flexStore().importJson(json);
+            applyFlexProfile(p);
+        } catch (Exception e) {
+            new AlertDialog.Builder(this)
+                    .setTitle(R.string.flex_menu_title)
+                    .setMessage(getString(R.string.flex_import_error, String.valueOf(e.getMessage())))
+                    .setPositiveButton(android.R.string.ok, null)
+                    .show();
+        }
+    }
+
+    private void onFlexExportTarget(android.net.Uri uri) {
+        if (uri == null || flexInputView == null) {
+            return;
+        }
+        try (java.io.OutputStream out = getContentResolver().openOutputStream(uri)) {
+            if (out == null) {
+                throw new java.io.IOException("no output stream");
+            }
+            out.write(flexInputView.getProfile().toJson().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            Toast.makeText(this, R.string.flex_exported, Toast.LENGTH_SHORT).show();
+        } catch (Exception e) {
+            Toast.makeText(this, getString(R.string.flex_import_error, String.valueOf(e.getMessage())), Toast.LENGTH_LONG).show();
+        }
+    }
+
     private void setPreferredOrientationForActivity() {
         Display display = getActiveDisplay(Game.this, prefConfig);
 
@@ -1233,6 +1454,10 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
                     keyBoardLayoutController.hide(true);
                 }
 
+                if (flexInputView != null) {
+                    flexInputView.setLayerVisible(false);
+                }
+
                 hideGameMenu();
 
                 performanceOverlayView.setVisibility(View.GONE);
@@ -1267,6 +1492,10 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
 
                 if(keyBoardLayoutController!=null && keyBoardLayoutController.shown){
                     keyBoardLayoutController.show();
+                }
+
+                if (flexInputView != null && prefConfig.flexInput) {
+                    flexInputView.setLayerVisible(true);
                 }
 
                 if (prefConfig.enablePerfOverlay) {
@@ -1773,6 +2002,10 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
 
         if(keyBoardLayoutController!=null){
             keyBoardLayoutController.hide();
+        }
+
+        if (flexInputView != null) {
+            flexInputView.releaseAll();
         }
 
         if (conn != null) {

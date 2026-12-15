@@ -652,6 +652,18 @@
     </PreferenceCategory>
 
     <PreferenceCategory
+        android:key="category_flex_input"
+        android:title="@string/category_flex_input"
+        app:iconSpaceReserved="false">
+        <CheckBoxPreference
+            android:defaultValue="false"
+            android:key="checkbox_flex_input"
+            android:summary="@string/summary_checkbox_flex_input"
+            android:title="@string/title_checkbox_flex_input"
+            app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+
+    <PreferenceCategory
         android:key="category_onscreen_controls"
         android:title="@string/category_on_screen_controls_settings"
         app:initialExpandedChildrenCount="1"

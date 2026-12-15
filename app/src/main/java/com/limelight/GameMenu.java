@@ -317,6 +317,12 @@ public class GameMenu implements Game.GameMenuCallbacks {
         options.add(new MenuOption(getString(R.string.game_menu_toggle_keyboard), true,
                 game::toggleKeyboard));
 
+        // ArtMobile: flexible touch input (profiles, on/off, import/export)
+        options.add(new MenuOption(getString(R.string.flex_menu_entry), () -> {
+            hideMenu();
+            game.showFlexInputMenu();
+        }));
+
         options.add(new MenuOption(getString(game.isZoomModeEnabled() ? R.string.game_menu_disable_zoom_mode : R.string.game_menu_enable_zoom_mode), true,
                 game::toggleZoomMode));
 

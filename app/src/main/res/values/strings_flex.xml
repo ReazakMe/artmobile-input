@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="category_flex_input">ArtMobile: flexible controls</string>
+    <string name="title_checkbox_flex_input">Flexible touch controls</string>
+    <string name="summary_checkbox_flex_input">Full-screen touch layer: floating sticks, any keys or gamepad buttons on sticks and buttons, profiles for every genre. Pick a profile in the in-game menu.</string>
+    <string name="flex_menu_entry">Flexible controls…</string>
+    <string name="flex_menu_title">Flexible controls</string>
+    <string name="flex_enable">Turn on</string>
+    <string name="flex_disable">Turn off</string>
+    <string name="flex_import">Import profile from file (JSON)</string>
+    <string name="flex_export">Export current profile</string>
+    <string name="flex_delete">Delete imported profile…</string>
+    <string name="flex_enabled_toast">Flexible controls: %1$s</string>
+    <string name="flex_disabled_toast">Flexible controls off</string>
+    <string name="flex_import_error">Could not load the profile: %1$s</string>
+    <string name="flex_exported">Profile saved</string>
+</resources>

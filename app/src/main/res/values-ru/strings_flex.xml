@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="category_flex_input">ArtMobile: гибкое управление</string>
+    <string name="title_checkbox_flex_input">Гибкое сенсорное управление</string>
+    <string name="summary_checkbox_flex_input">Слой управления на весь экран: плавающие стики, любые клавиши и кнопки геймпада на стиках и кнопках, профили под любой жанр. Профиль выбирается в игровом меню.</string>
+    <string name="flex_menu_entry">Гибкое управление…</string>
+    <string name="flex_menu_title">Гибкое управление</string>
+    <string name="flex_enable">Включить</string>
+    <string name="flex_disable">Выключить</string>
+    <string name="flex_import">Загрузить профиль из файла (JSON)</string>
+    <string name="flex_export">Сохранить текущий профиль в файл</string>
+    <string name="flex_delete">Удалить загруженный профиль…</string>
+    <string name="flex_enabled_toast">Гибкое управление: %1$s</string>
+    <string name="flex_disabled_toast">Гибкое управление выключено</string>
+    <string name="flex_import_error">Не удалось загрузить профиль: %1$s</string>
+    <string name="flex_exported">Профиль сохранён</string>
+</resources>

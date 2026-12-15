@@ -1,0 +1,747 @@
+package com.limelight.binding.input.flex;
+
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RectF;
+import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.util.SparseArray;
+import android.view.HapticFeedbackConstants;
+import android.view.InputDevice;
+import android.view.MotionEvent;
+import android.view.View;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * One full-screen view that owns every finger and decides by itself which element a
+ * finger belongs to. Unlike the classic on-screen controls (one Android View per button),
+ * this allows floating sticks that appear under the finger, sliding between buttons and
+ * touch areas larger than the drawn buttons.
+ */
+public class FlexInputView extends View {
+
+    private static final int TICK_MS = 8;
+    private static final long TAP_MAX_MS = 250;
+
+    private final FlexEngine engine;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final float density;
+
+    private FlexProfile profile;
+    private final List<Live> lives = new ArrayList<>();
+    private final SparseArray<Ptr> pointers = new SparseArray<>();
+
+    private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Path path = new Path();
+
+    private static final int DIR_UP = 1, DIR_DOWN = 2, DIR_LEFT = 4, DIR_RIGHT = 8;
+    private static final float DIAG = 0.383f; // sin(22.5°): 8 equal sectors
+
+    /** Runtime state of one profile element. */
+    private final class Live {
+        final FlexProfile.Element el;
+        final boolean isButton, isStick, isDpad, isTrackpad;
+
+        float cx, cy, r;           // fixed geometry in px
+        final RectF region = new RectF();
+
+        // button
+        int pressCount;
+        boolean toggled;
+        boolean turboDown;
+        Runnable turbo;
+
+        // stick / dpad / trackpad
+        Ptr owner;
+        float baseX, baseY, knobX, knobY;
+        int dirMask;
+        boolean outerHeld;
+        float mouseVx, mouseVy;    // stick -> mouse speed (-1..1)
+        float accX, accY;          // trackpad -> stick: finger travel since last tick
+        float padX, padY;
+
+        Live(FlexProfile.Element el) {
+            this.el = el;
+            isButton = el.type.equals("button");
+            isStick = el.type.equals("stick");
+            isDpad = el.type.equals("dpad");
+            isTrackpad = el.type.equals("trackpad");
+        }
+
+        boolean pressedLook() {
+            if (isButton) {
+                return el.mode.equals("toggle") ? toggled : pressCount > 0;
+            }
+            return owner != null;
+        }
+    }
+
+    private static final class Ptr {
+        int id;
+        Live live;
+        float lastX, lastY;
+        long downTime;
+        float travel;
+    }
+
+    public FlexInputView(Context context, FlexEngine engine) {
+        super(context);
+        this.engine = engine;
+        this.density = context.getResources().getDisplayMetrics().density;
+        setFocusable(false);
+        setHapticFeedbackEnabled(true);
+        stroke.setStyle(Paint.Style.STROKE);
+        stroke.setStrokeWidth(2f * density);
+        fill.setStyle(Paint.Style.FILL);
+        text.setTextAlign(Paint.Align.CENTER);
+        text.setFakeBoldText(true);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            // Don't wait for vsync before delivering touches: lower input latency
+            requestUnbufferedDispatch(InputDevice.SOURCE_CLASS_POINTER);
+        }
+    }
+
+    public FlexProfile getProfile() {
+        return profile;
+    }
+
+    public void setProfile(FlexProfile p) {
+        releaseAll();
+        profile = p;
+        lives.clear();
+        for (FlexProfile.Element el : p.elements) {
+            lives.add(new Live(el));
+        }
+        layoutLives(getWidth(), getHeight());
+        invalidate();
+    }
+
+    // ---------------- geometry ----------------
+
+    @Override
+    protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+        super.onSizeChanged(w, h, oldw, oldh);
+        releaseAll();
+        layoutLives(w, h);
+    }
+
+    private void layoutLives(int w, int h) {
+        for (Live l : lives) {
+            FlexProfile.Element e = l.el;
+            l.cx = e.x * w;
+            l.cy = e.y * h;
+            l.r = e.size * h / 2f;
+            if (e.region != null) {
+                l.region.set(e.region[0] * w, e.region[1] * h, e.region[2] * w, e.region[3] * h);
+            }
+        }
+    }
+
+    private float stickRadius(Live l) {
+        return l.el.isFloating() ? Math.max(8f * density, l.el.radius * getHeight()) : l.r;
+    }
+
+    private Live hitTest(float x, float y) {
+        float hs = profile != null ? Math.max(1f, profile.hitScale) : 1f;
+        for (int i = lives.size() - 1; i >= 0; i--) {
+            Live l = lives.get(i);
+            if (l.isButton) {
+                if (dist(x, y, l.cx, l.cy) <= l.r * hs) {
+                    return l;
+                }
+            } else if (l.owner == null) {
+                if (l.el.isFloating()) {
+                    if (l.region.contains(x, y)) {
+                        return l;
+                    }
+                } else if (dist(x, y, l.cx, l.cy) <= l.r * hs) {
+                    return l;
+                }
+            }
+        }
+        return null;
+    }
+
+    private Live hitButton(float x, float y, Live except) {
+        float hs = Math.max(1f, profile.hitScale);
+        for (int i = lives.size() - 1; i >= 0; i--) {
+            Live l = lives.get(i);
+            if (l.isButton && l != except && dist(x, y, l.cx, l.cy) <= l.r * hs) {
+                return l;
+            }
+        }
+        return null;
+    }
+
+    private static float dist(float x1, float y1, float x2, float y2) {
+        return (float) Math.hypot(x1 - x2, y1 - y2);
+    }
+
+    // ---------------- touch ----------------
+
+    @Override
+    public boolean onTouchEvent(MotionEvent e) {
+        if (profile == null) {
+            return false;
+        }
+        switch (e.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+            case MotionEvent.ACTION_POINTER_DOWN: {
+                int i = e.getActionIndex();
+                pointerDown(e.getPointerId(i), e.getX(i), e.getY(i), e.getEventTime());
+                break;
+            }
+            case MotionEvent.ACTION_MOVE:
+                for (int i = 0; i < e.getPointerCount(); i++) {
+                    pointerMove(e.getPointerId(i), e.getX(i), e.getY(i));
+                }
+                break;
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_POINTER_UP: {
+                int i = e.getActionIndex();
+                pointerMove(e.getPointerId(i), e.getX(i), e.getY(i));
+                pointerUp(e.getPointerId(i), e.getEventTime());
+                break;
+            }
+            case MotionEvent.ACTION_CANCEL:
+                releaseAll();
+                break;
+        }
+        return true;
+    }
+
+    private void pointerDown(int id, float x, float y, long time) {
+        Live l = hitTest(x, y);
+        if (l == null) {
+            return;
+        }
+        Ptr p = new Ptr();
+        p.id = id;
+        p.live = l;
+        p.lastX = x;
+        p.lastY = y;
+        p.downTime = time;
+        pointers.put(id, p);
+
+        if (l.isButton) {
+            pressButton(l);
+        } else if (l.isStick || l.isDpad) {
+            l.owner = p;
+            if (l.el.isFloating()) {
+                l.baseX = x;
+                l.baseY = y;
+            } else {
+                l.baseX = l.cx;
+                l.baseY = l.cy;
+            }
+            updateStick(l, x, y);
+        } else if (l.isTrackpad) {
+            l.owner = p;
+            l.accX = l.accY = 0;
+            l.padX = l.padY = 0;
+            if (l.el.output.startsWith("pad")) {
+                startTicking();
+            }
+        }
+        invalidate();
+    }
+
+    private void pointerMove(int id, float x, float y) {
+        Ptr p = pointers.get(id);
+        if (p == null) {
+            return;
+        }
+        float dx = x - p.lastX;
+        float dy = y - p.lastY;
+        p.travel += (float) Math.hypot(dx, dy);
+        Live l = p.live;
+
+        if (l.isButton) {
+            boolean slides = profile.slideBetweenButtons && !l.el.mode.equals("toggle");
+            if (slides && dist(x, y, l.cx, l.cy) > l.r * Math.max(1f, profile.hitScale)) {
+                Live other = hitButton(x, y, l);
+                if (other != null && !other.el.mode.equals("toggle")) {
+                    releaseButton(l);
+                    pressButton(other);
+                    p.live = other;
+                    invalidate();
+                }
+            }
+        } else if (l.isStick || l.isDpad) {
+            updateStick(l, x, y);
+        } else if (l.isTrackpad) {
+            float s = l.el.sensitivity;
+            switch (l.el.output) {
+                case "mouse":
+                    engine.moveMouse(dx * s, dy * s);
+                    break;
+                case "scroll":
+                    // 40dp of finger travel = one wheel notch; finger up = scroll up
+                    engine.scroll(-dy * s / (40f * density));
+                    break;
+                default:
+                    l.accX += dx;
+                    l.accY += dy;
+                    break;
+            }
+        }
+        p.lastX = x;
+        p.lastY = y;
+    }
+
+    private void pointerUp(int id, long time) {
+        Ptr p = pointers.get(id);
+        if (p == null) {
+            return;
+        }
+        pointers.remove(id);
+        Live l = p.live;
+        if (l.isButton) {
+            releaseButton(l);
+        } else if (l.isStick || l.isDpad) {
+            if (l.owner == p) {
+                resetStick(l);
+            }
+        } else if (l.isTrackpad) {
+            if (l.owner == p) {
+                l.owner = null;
+                if (l.el.output.startsWith("pad")) {
+                    l.padX = l.padY = 0;
+                    engine.setStick(padSide(l.el.output), l, 0, 0);
+                }
+                if (!l.el.bTap.isEmpty() && time - p.downTime <= TAP_MAX_MS && p.travel <= 12f * density) {
+                    engine.press(l.el.bTap);
+                    engine.release(l.el.bTap);
+                    haptic();
+                }
+            }
+        }
+        invalidate();
+    }
+
+    // ---------------- buttons ----------------
+
+    private void pressButton(Live l) {
+        FlexBinding b = l.el.bBind;
+        switch (l.el.mode) {
+            case "toggle":
+                l.toggled = !l.toggled;
+                if (l.toggled) {
+                    engine.press(b);
+                } else {
+                    engine.release(b);
+                }
+                haptic();
+                break;
+            case "turbo":
+                if (l.pressCount++ == 0) {
+                    startTurbo(l);
+                    haptic();
+                }
+                break;
+            default:
+                if (l.pressCount++ == 0) {
+                    engine.press(b);
+                    haptic();
+                }
+                break;
+        }
+    }
+
+    private void releaseButton(Live l) {
+        switch (l.el.mode) {
+            case "toggle":
+                break;
+            case "turbo":
+                if (l.pressCount > 0 && --l.pressCount == 0) {
+                    stopTurbo(l);
+                }
+                break;
+            default:
+                if (l.pressCount > 0 && --l.pressCount == 0) {
+                    engine.release(l.el.bBind);
+                }
+                break;
+        }
+    }
+
+    private void startTurbo(final Live l) {
+        final long half = Math.max(15L, (long) (500f / Math.max(0.5f, Math.min(40f, l.el.turboRate))));
+        l.turbo = new Runnable() {
+            @Override
+            public void run() {
+                if (l.turboDown) {
+                    engine.release(l.el.bBind);
+                    l.turboDown = false;
+                } else {
+                    engine.press(l.el.bBind);
+                    l.turboDown = true;
+                }
+                handler.postDelayed(this, half);
+            }
+        };
+        l.turbo.run();
+    }
+
+    private void stopTurbo(Live l) {
+        if (l.turbo != null) {
+            handler.removeCallbacks(l.turbo);
+            l.turbo = null;
+        }
+        if (l.turboDown) {
+            engine.release(l.el.bBind);
+            l.turboDown = false;
+        }
+    }
+
+    // ---------------- sticks & dpads ----------------
+
+    private void updateStick(Live l, float x, float y) {
+        float R = stickRadius(l);
+        float dx = x - l.baseX;
+        float dy = y - l.baseY;
+        float d = (float) Math.hypot(dx, dy);
+        if (d > R) {
+            if (l.el.isFloating() && l.el.follow) {
+                float k = (d - R) / d;
+                l.baseX += dx * k;
+                l.baseY += dy * k;
+            }
+            dx = dx * R / d;
+            dy = dy * R / d;
+            d = R;
+        }
+        l.knobX = l.baseX + dx;
+        l.knobY = l.baseY + dy;
+
+        float mag = R > 0 ? d / R : 0;
+        float ux = d > 0 ? dx / d : 0;
+        float uy = d > 0 ? dy / d : 0;
+        applyStick(l, ux, uy, mag);
+        invalidate();
+    }
+
+    private void applyStick(Live l, float ux, float uy, float mag) {
+        FlexProfile.Element e = l.el;
+        float dz = Math.max(0f, Math.min(0.95f, e.deadzone));
+        boolean keys = l.isDpad || e.output.equals("keys");
+
+        if (keys) {
+            int mask = 0;
+            if (mag >= dz) {
+                if (e.diagonals) {
+                    if (ux > DIAG) mask |= DIR_RIGHT;
+                    if (ux < -DIAG) mask |= DIR_LEFT;
+                    if (uy > DIAG) mask |= DIR_DOWN;
+                    if (uy < -DIAG) mask |= DIR_UP;
+                } else if (Math.abs(ux) >= Math.abs(uy)) {
+                    mask = ux > 0 ? DIR_RIGHT : DIR_LEFT;
+                } else {
+                    mask = uy > 0 ? DIR_DOWN : DIR_UP;
+                }
+            }
+            setDirs(l, mask);
+        } else {
+            float m = mag < dz ? 0f : (mag - dz) / (1f - dz);
+            if (e.curve > 0 && e.curve != 1f) {
+                m = (float) Math.pow(m, e.curve);
+            }
+            if (e.output.equals("mouse")) {
+                l.mouseVx = ux * m;
+                l.mouseVy = uy * m;
+                if (m > 0) {
+                    startTicking();
+                }
+            } else {
+                engine.setStick(padSide(e.output), l, ux * m, uy * m);
+            }
+        }
+
+        if (l.isStick && e.outerRing > 0 && !e.bOuter.isEmpty()) {
+            boolean outer = mag >= e.outerRing;
+            if (outer != l.outerHeld) {
+                l.outerHeld = outer;
+                if (outer) {
+                    engine.press(e.bOuter);
+                    haptic();
+                } else {
+                    engine.release(e.bOuter);
+                }
+            }
+        }
+    }
+
+    private void setDirs(Live l, int mask) {
+        int old = l.dirMask;
+        if (old == mask) {
+            return;
+        }
+        FlexProfile.Element e = l.el;
+        // release first, then press
+        if ((old & DIR_UP) != 0 && (mask & DIR_UP) == 0) engine.release(e.bUp);
+        if ((old & DIR_DOWN) != 0 && (mask & DIR_DOWN) == 0) engine.release(e.bDown);
+        if ((old & DIR_LEFT) != 0 && (mask & DIR_LEFT) == 0) engine.release(e.bLeft);
+        if ((old & DIR_RIGHT) != 0 && (mask & DIR_RIGHT) == 0) engine.release(e.bRight);
+        if ((mask & DIR_UP) != 0 && (old & DIR_UP) == 0) engine.press(e.bUp);
+        if ((mask & DIR_DOWN) != 0 && (old & DIR_DOWN) == 0) engine.press(e.bDown);
+        if ((mask & DIR_LEFT) != 0 && (old & DIR_LEFT) == 0) engine.press(e.bLeft);
+        if ((mask & DIR_RIGHT) != 0 && (old & DIR_RIGHT) == 0) engine.press(e.bRight);
+        l.dirMask = mask;
+        if (l.isDpad && mask != 0) {
+            haptic();
+        }
+    }
+
+    private void resetStick(Live l) {
+        setDirs(l, 0);
+        if (l.outerHeld) {
+            l.outerHeld = false;
+            engine.release(l.el.bOuter);
+        }
+        l.mouseVx = l.mouseVy = 0;
+        if (l.isStick && l.el.output.startsWith("pad")) {
+            engine.setStick(padSide(l.el.output), l, 0, 0);
+        }
+        l.owner = null;
+    }
+
+    private static int padSide(String output) {
+        return output.equals("pad_right") ? FlexEngine.STICK_RIGHT : FlexEngine.STICK_LEFT;
+    }
+
+    // ---------------- continuous outputs ----------------
+
+    private boolean ticking;
+    private long lastTick;
+
+    private final Runnable tick = new Runnable() {
+        @Override
+        public void run() {
+            long now = SystemClock.uptimeMillis();
+            float dt = Math.max(1f, Math.min(50f, now - lastTick));
+            lastTick = now;
+            boolean needMore = false;
+            for (Live l : lives) {
+                if (l.owner == null) {
+                    continue;
+                }
+                if (l.isStick && l.el.output.equals("mouse")) {
+                    // full deflection at sensitivity 1 = 1.5 px per ms
+                    float speed = 1.5f * l.el.sensitivity * dt;
+                    engine.moveMouse(l.mouseVx * speed, l.mouseVy * speed);
+                    needMore = true;
+                } else if (l.isTrackpad && l.el.output.startsWith("pad")) {
+                    // finger speed (dp per ms) -> stick deflection
+                    float k = 2f * l.el.sensitivity / (density * dt);
+                    float tx = clamp1(l.accX * k);
+                    float ty = clamp1(l.accY * k);
+                    l.accX = l.accY = 0;
+                    l.padX = l.padX * 0.5f + tx * 0.5f;
+                    l.padY = l.padY * 0.5f + ty * 0.5f;
+                    if (Math.abs(l.padX) < 0.02f) l.padX = 0;
+                    if (Math.abs(l.padY) < 0.02f) l.padY = 0;
+                    engine.setStick(padSide(l.el.output), l, l.padX, l.padY);
+                    needMore = true;
+                }
+            }
+            if (needMore) {
+                handler.postDelayed(this, TICK_MS);
+            } else {
+                ticking = false;
+            }
+        }
+    };
+
+    private static float clamp1(float v) {
+        return Math.max(-1f, Math.min(1f, v));
+    }
+
+    private void startTicking() {
+        if (!ticking) {
+            ticking = true;
+            lastTick = SystemClock.uptimeMillis();
+            handler.postDelayed(tick, TICK_MS);
+        }
+    }
+
+    // ---------------- misc ----------------
+
+    private void haptic() {
+        if (profile != null && profile.haptics) {
+            performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY,
+                    HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING);
+        }
+    }
+
+    /** Lets go of everything: call when hiding the layer, pausing or switching profiles. */
+    public void releaseAll() {
+        handler.removeCallbacks(tick);
+        ticking = false;
+        for (Live l : lives) {
+            if (l.turbo != null) {
+                handler.removeCallbacks(l.turbo);
+                l.turbo = null;
+            }
+            l.turboDown = false;
+            l.pressCount = 0;
+            l.toggled = false;
+            l.owner = null;
+            l.dirMask = 0;
+            l.outerHeld = false;
+            l.mouseVx = l.mouseVy = 0;
+            l.accX = l.accY = l.padX = l.padY = 0;
+        }
+        pointers.clear();
+        engine.releaseAll();
+        invalidate();
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        releaseAll();
+        super.onDetachedFromWindow();
+    }
+
+    /** Shows or hides the layer; a hidden layer gets no touches and holds nothing. */
+    public void setLayerVisible(boolean visible) {
+        if (!visible) {
+            releaseAll();
+        }
+        setVisibility(visible ? VISIBLE : GONE);
+    }
+
+    public boolean isLayerVisible() {
+        return getVisibility() == VISIBLE;
+    }
+
+    // ---------------- drawing ----------------
+
+    private static final int ACCENT = Color.rgb(79, 195, 247);
+
+    private int alpha(float a) {
+        float op = profile != null ? profile.opacity : 0.45f;
+        return Math.max(0, Math.min(255, (int) (255 * a * op)));
+    }
+
+    @Override
+    protected void onDraw(Canvas c) {
+        if (profile == null) {
+            return;
+        }
+        for (Live l : lives) {
+            if (l.isButton) {
+                drawButton(c, l);
+            } else if (l.isStick) {
+                drawStick(c, l);
+            } else if (l.isDpad) {
+                drawDpad(c, l);
+            } else if (l.isTrackpad) {
+                drawHint(c, l);
+            }
+        }
+    }
+
+    private void drawCircle(Canvas c, float x, float y, float r, boolean pressed) {
+        fill.setColor(pressed ? ACCENT : Color.BLACK);
+        fill.setAlpha(alpha(pressed ? 1.2f : 0.5f));
+        c.drawCircle(x, y, r, fill);
+        stroke.setColor(pressed ? ACCENT : Color.WHITE);
+        stroke.setAlpha(alpha(1.6f));
+        c.drawCircle(x, y, r, stroke);
+    }
+
+    private void drawLabel(Canvas c, String s, float x, float y, float r, float a) {
+        if (s == null || s.isEmpty()) {
+            return;
+        }
+        text.setColor(Color.WHITE);
+        text.setAlpha(alpha(a));
+        float size = r * 0.6f;
+        text.setTextSize(size);
+        float w = text.measureText(s);
+        if (w > r * 1.6f) {
+            text.setTextSize(size * r * 1.6f / w);
+        }
+        Paint.FontMetrics fm = text.getFontMetrics();
+        c.drawText(s, x, y - (fm.ascent + fm.descent) / 2f, text);
+    }
+
+    private void drawButton(Canvas c, Live l) {
+        boolean pressed = l.pressedLook();
+        drawCircle(c, l.cx, l.cy, l.r, pressed);
+        drawLabel(c, l.el.displayLabel(), l.cx, l.cy, l.r, 2f);
+    }
+
+    private void drawStick(Canvas c, Live l) {
+        if (l.el.isFloating()) {
+            if (l.owner != null) {
+                float R = stickRadius(l);
+                drawCircle(c, l.baseX, l.baseY, R, false);
+                drawCircle(c, l.knobX, l.knobY, R * 0.42f, true);
+            } else {
+                drawHint(c, l);
+            }
+        } else {
+            drawCircle(c, l.cx, l.cy, l.r, false);
+            float kx = l.owner != null ? l.knobX : l.cx;
+            float ky = l.owner != null ? l.knobY : l.cy;
+            drawCircle(c, kx, ky, l.r * 0.42f, l.owner != null);
+            if (l.owner == null) {
+                drawLabel(c, l.el.label, l.cx, l.cy, l.r * 0.42f, 1.5f);
+            }
+        }
+    }
+
+    private void drawDpad(Canvas c, Live l) {
+        float x, y, r;
+        if (l.el.isFloating()) {
+            if (l.owner == null) {
+                drawHint(c, l);
+                return;
+            }
+            x = l.baseX;
+            y = l.baseY;
+            r = stickRadius(l);
+        } else {
+            x = l.cx;
+            y = l.cy;
+            r = l.r;
+        }
+        drawCircle(c, x, y, r, false);
+        drawArrow(c, x, y - r * 0.6f, r * 0.28f, 0, (l.dirMask & DIR_UP) != 0);
+        drawArrow(c, x, y + r * 0.6f, r * 0.28f, 180, (l.dirMask & DIR_DOWN) != 0);
+        drawArrow(c, x - r * 0.6f, y, r * 0.28f, 270, (l.dirMask & DIR_LEFT) != 0);
+        drawArrow(c, x + r * 0.6f, y, r * 0.28f, 90, (l.dirMask & DIR_RIGHT) != 0);
+    }
+
+    private void drawArrow(Canvas c, float x, float y, float s, float deg, boolean on) {
+        c.save();
+        c.rotate(deg, x, y);
+        path.reset();
+        path.moveTo(x, y - s);
+        path.lineTo(x + s, y + s * 0.6f);
+        path.lineTo(x - s, y + s * 0.6f);
+        path.close();
+        fill.setColor(on ? ACCENT : Color.WHITE);
+        fill.setAlpha(alpha(on ? 2f : 1.2f));
+        c.drawPath(path, fill);
+        c.restore();
+    }
+
+    private void drawHint(Canvas c, Live l) {
+        if (!profile.showHints || l.el.label == null || l.el.label.isEmpty() || l.owner != null) {
+            return;
+        }
+        float r = Math.min(l.region.width(), l.region.height()) * 0.18f;
+        drawLabel(c, l.el.label, l.region.centerX(), l.region.centerY(), r, 0.8f);
+    }
+}
