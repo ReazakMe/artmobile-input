@@ -65,7 +65,7 @@ jobs:
         # answers "429 Too Many Requests"; retry a few times before giving up
         run: |
           for attempt in 1 2 3 4; do
-            if ./gradlew --no-daemon testNonRoot_gameDebugUnitTest --tests 'com.limelight.binding.input.flex.*'; then
+            if ./gradlew --no-daemon -ProbolectricOffline testNonRoot_gameDebugUnitTest --tests 'com.limelight.binding.input.flex.*'; then
               exit 0
             fi
             echo "Attempt $attempt failed, retrying in $((attempt * 30))s"

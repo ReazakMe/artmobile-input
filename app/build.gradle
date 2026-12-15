@@ -189,3 +189,25 @@ dependencies {
     testImplementation 'org.robolectric:robolectric:4.16'
     testImplementation 'org.mockito:mockito-core:5.19.0'
 }
+
+// ArtMobile CI: Robolectric normally downloads its Android image from Maven Central at test
+// time, which GitHub runners often get "429 Too Many Requests" for. With -ProbolectricOffline
+// the image is resolved by Gradle (cached between CI runs) and Robolectric runs offline.
+if (project.hasProperty('robolectricOffline')) {
+    configurations {
+        robolectricRuntime
+    }
+    dependencies {
+        robolectricRuntime 'org.robolectric:android-all-instrumented:13-robolectric-9030017-i7'
+    }
+    def robolectricDir = layout.buildDirectory.dir('robolectric-jars')
+    def copyRobolectricJars = tasks.register('copyRobolectricJars', Copy) {
+        from configurations.robolectricRuntime
+        into robolectricDir
+    }
+    tasks.withType(Test).configureEach {
+        dependsOn copyRobolectricJars
+        systemProperty 'robolectric.offline', 'true'
+        systemProperty 'robolectric.dependency.dir', robolectricDir.get().asFile.absolutePath
+    }
+}
