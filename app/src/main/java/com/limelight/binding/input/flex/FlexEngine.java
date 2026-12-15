@@ -62,6 +62,18 @@ public final class FlexEngine {
         }
     }
 
+    /** How long a click holds the button: games that poll input miss a 0 ms click. */
+    public static final long CLICK_MS = 60;
+
+    /** Press now, release a little later. */
+    public void click(final FlexBinding b) {
+        if (b == null || b.isEmpty()) {
+            return;
+        }
+        press(b);
+        handler.postDelayed(() -> release(b), CLICK_MS);
+    }
+
     private void down(FlexBinding.Action a) {
         switch (a.type) {
             case FlexBinding.KEY: {

@@ -25,12 +25,12 @@ import java.util.Locale;
  * Small helpers to build settings forms in code, and a key picker that works with taps only
  * (no typing of key names needed).
  */
-final class FlexForms {
+public final class FlexForms {
 
     private FlexForms() {
     }
 
-    interface Setter<T> {
+    public interface Setter<T> {
         void set(T value);
     }
 

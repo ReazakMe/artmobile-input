@@ -61,6 +61,14 @@ public final class FlexProfileStore {
         prefs().edit().putFloat("mouse_speed", speed).apply();
     }
 
+    public int getLongPressAction() {
+        return prefs().getInt("long_press_action", FlexInputView.LONG_PRESS_DRAG);
+    }
+
+    public void setLongPressAction(int action) {
+        prefs().edit().putInt("long_press_action", action).apply();
+    }
+
     /** Negative = use each profile's own opacity. */
     public float getOpacityOverride() {
         return prefs().getFloat("opacity_override", -1f);

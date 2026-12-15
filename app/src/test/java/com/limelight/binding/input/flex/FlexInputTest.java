@@ -93,6 +93,29 @@ public class FlexInputTest {
         return v;
     }
 
+    private static void idle(long ms) {
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(ms));
+    }
+
+    /** Two-finger event: pointer 0 at (x0,y0), pointer 1 at (x1,y1). */
+    private static void touch2(FlexInputView v, int action, float x0, float y0, float x1, float y1) {
+        MotionEvent.PointerProperties[] props = new MotionEvent.PointerProperties[2];
+        MotionEvent.PointerCoords[] coords = new MotionEvent.PointerCoords[2];
+        for (int i = 0; i < 2; i++) {
+            props[i] = new MotionEvent.PointerProperties();
+            props[i].id = i;
+            props[i].toolType = MotionEvent.TOOL_TYPE_FINGER;
+            coords[i] = new MotionEvent.PointerCoords();
+            coords[i].x = i == 0 ? x0 : x1;
+            coords[i].y = i == 0 ? y0 : y1;
+            coords[i].pressure = 1f;
+            coords[i].size = 1f;
+        }
+        MotionEvent e = MotionEvent.obtain(0, 20, action, 2, props, coords, 0, 0, 1f, 1f, 0, 0, 0, 0);
+        v.onTouchEvent(e);
+        e.recycle();
+    }
+
     private static void touch(FlexInputView v, int action, float x, float y) {
         MotionEvent e = MotionEvent.obtain(0, 10, action, x, y, 0);
         v.onTouchEvent(e);
@@ -238,6 +261,8 @@ public class FlexInputTest {
         touch(v, MotionEvent.ACTION_DOWN, 1200, 500);
         touch(v, MotionEvent.ACTION_UP, 1201, 500);
         assertEquals("+1", rec.mouse.get(0));
+        assertEquals(1, rec.mouse.size());   // the button is held a little, like a real click
+        idle(100);
         assertEquals("-1", rec.mouse.get(1));
     }
 
@@ -375,6 +400,7 @@ public class FlexInputTest {
         // a tap clicks
         touch(v, MotionEvent.ACTION_DOWN, 1500, 120);
         touch(v, MotionEvent.ACTION_UP, 1500, 120);
+        idle(100);
         assertEquals("+1", rec.mouse.get(0));
         assertEquals("-1", rec.mouse.get(1));
         // the A button still works as a button
@@ -410,5 +436,119 @@ public class FlexInputTest {
         MotionEvent m = MotionEvent.obtain(0, 10, MotionEvent.ACTION_DOWN, 30, 30, 0);
         assertTrue(v.onTouchEvent(m));   // the corner button still works
         m.recycle();
+    }
+
+    @Test
+    public void carelessTapStillClicks() {
+        Rec rec = new Rec();
+        FlexInputView v = view(rec, preset("Рабочий"));
+        touch(v, MotionEvent.ACTION_DOWN, 1200, 500);
+        touch(v, MotionEvent.ACTION_MOVE, 1210, 510);   // finger slipped ~14 px
+        touch(v, MotionEvent.ACTION_UP, 1210, 510);
+        idle(100);
+        assertEquals("+1", rec.mouse.get(0));
+        assertEquals("-1", rec.mouse.get(1));
+    }
+
+    @Test
+    public void tinyJitterDoesNotMoveCursor() {
+        Rec rec = new Rec();
+        FlexInputView v = view(rec, preset("Рабочий"));
+        touch(v, MotionEvent.ACTION_DOWN, 1200, 500);
+        touch(v, MotionEvent.ACTION_MOVE, 1203, 502);
+        assertEquals(0, rec.mdx);
+        touch(v, MotionEvent.ACTION_MOVE, 1220, 502);   // now a real move: nothing is lost
+        assertTrue("dx=" + rec.mdx, Math.abs(rec.mdx - 32) <= 1);   // 20 px * 1.6
+        touch(v, MotionEvent.ACTION_UP, 1220, 502);
+    }
+
+    @Test
+    public void holdStillThenMoveDrags() {
+        Rec rec = new Rec();
+        FlexInputView v = view(rec, preset("Рабочий"));
+        touch(v, MotionEvent.ACTION_DOWN, 1200, 500);
+        idle(450);                                       // long press
+        assertEquals("+1", rec.mouse.get(0));            // left button grabbed
+        touch(v, MotionEvent.ACTION_MOVE, 1300, 500);
+        assertTrue(rec.mdx > 100);
+        assertEquals(1, rec.mouse.size());               // still held while dragging
+        touch(v, MotionEvent.ACTION_UP, 1300, 500);
+        assertEquals("-1", rec.mouse.get(1));
+        idle(100);
+        assertEquals(2, rec.mouse.size());               // no extra click after the drag
+    }
+
+    @Test
+    public void longPressCanBeRightClick() {
+        Rec rec = new Rec();
+        FlexInputView v = view(rec, preset("Рабочий"));
+        v.setLongPressAction(FlexInputView.LONG_PRESS_RIGHT_CLICK);
+        touch(v, MotionEvent.ACTION_DOWN, 1200, 500);
+        idle(450);
+        idle(100);
+        assertEquals("+3", rec.mouse.get(0));
+        assertEquals("-3", rec.mouse.get(1));
+        touch(v, MotionEvent.ACTION_UP, 1200, 500);
+        idle(100);
+        assertEquals(2, rec.mouse.size());               // no left click on lifting the finger
+    }
+
+    @Test
+    public void doubleTapAndDrag() {
+        Rec rec = new Rec();
+        FlexInputView v = view(rec, preset("Рабочий"));
+        MotionEvent d1 = MotionEvent.obtain(1000, 1000, MotionEvent.ACTION_DOWN, 1200, 500, 0);
+        v.onTouchEvent(d1);
+        MotionEvent u1 = MotionEvent.obtain(1000, 1100, MotionEvent.ACTION_UP, 1200, 500, 0);
+        v.onTouchEvent(u1);
+        idle(100);
+        assertEquals(2, rec.mouse.size());               // first tap = click
+        MotionEvent d2 = MotionEvent.obtain(1300, 1300, MotionEvent.ACTION_DOWN, 1205, 505, 0);
+        v.onTouchEvent(d2);
+        assertEquals("+1", rec.mouse.get(2));            // second tap grabs the button
+        MotionEvent m2 = MotionEvent.obtain(1300, 1400, MotionEvent.ACTION_MOVE, 1400, 505, 0);
+        v.onTouchEvent(m2);
+        MotionEvent u2 = MotionEvent.obtain(1300, 1500, MotionEvent.ACTION_UP, 1400, 505, 0);
+        v.onTouchEvent(u2);
+        assertEquals("-1", rec.mouse.get(3));
+        assertTrue(rec.mdx > 200);
+    }
+
+    @Test
+    public void secondFingerTapIsRightClick() {
+        Rec rec = new Rec();
+        FlexInputView v = view(rec, preset("Рабочий"));
+        touch(v, MotionEvent.ACTION_DOWN, 1200, 500);
+        int down1 = MotionEvent.ACTION_POINTER_DOWN | (1 << MotionEvent.ACTION_POINTER_INDEX_SHIFT);
+        int up1 = MotionEvent.ACTION_POINTER_UP | (1 << MotionEvent.ACTION_POINTER_INDEX_SHIFT);
+        touch2(v, down1, 1200, 500, 1400, 520);
+        touch2(v, up1, 1200, 500, 1400, 520);
+        idle(100);
+        assertEquals("+3", rec.mouse.get(0));
+        assertEquals("-3", rec.mouse.get(1));
+        touch(v, MotionEvent.ACTION_UP, 1200, 500);
+        idle(100);
+        assertEquals(2, rec.mouse.size());               // and no left click from the first finger
+    }
+
+    @Test
+    public void secondFingerMoveScrolls() {
+        Rec rec = new Rec();
+        FlexInputView v = view(rec, preset("Рабочий"));
+        touch(v, MotionEvent.ACTION_DOWN, 1200, 500);
+        int down1 = MotionEvent.ACTION_POINTER_DOWN | (1 << MotionEvent.ACTION_POINTER_INDEX_SHIFT);
+        touch2(v, down1, 1200, 500, 1400, 520);
+        touch2(v, MotionEvent.ACTION_MOVE, 1200, 500, 1400, 400);   // second finger up 120 px
+        assertTrue("scroll=" + rec.scroll, rec.scroll > 0);
+    }
+
+    @Test
+    public void engineClickReleasesLater() {
+        Rec rec = new Rec();
+        FlexEngine en = new FlexEngine(rec);
+        en.click(FlexBinding.parse("mouse:RIGHT"));
+        assertEquals(1, rec.mouse.size());
+        idle(FlexEngine.CLICK_MS + 10);
+        assertEquals("-3", rec.mouse.get(1));
     }
 }

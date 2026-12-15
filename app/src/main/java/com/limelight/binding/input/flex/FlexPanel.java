@@ -47,6 +47,16 @@ public final class FlexPanel {
 
         void setOpacityOverride(float opacity);
 
+        void setLongPressAction(int action);
+
+        void openTextInput();
+
+        void openKeysPanel();
+
+        void clipboardPhoneToPc();
+
+        void clipboardPcToPhone();
+
         void openEditor();
 
         void openProfilesMenu();
@@ -201,8 +211,13 @@ public final class FlexPanel {
         }), rowItem(54, 0, 8));
         h.addView(tile("⌨️", 22, BLUE, v -> {
             dismiss();
-            host.toggleKeyboard();
+            host.openTextInput();
         }), rowItem(54, 0, 8));
+        h.addView(tile("🎹", 22, BLUE, v -> {
+            dismiss();
+            host.openKeysPanel();
+        }), rowItem(54, 0, 8));
+        h.addView(tile("📋", 22, BLUE, v -> clipboardMenu()), rowItem(54, 0, 8));
 
         TextView title = new TextView(activity);
         title.setText("ArtMobile");
@@ -359,19 +374,25 @@ public final class FlexPanel {
     }
 
     private void showGestures() {
+        FlexForms.Form f = new FlexForms.Form(activity);
+        f.note("Мышь работает там, где нет кнопок и зон раскладки. "
+                + "Чтобы мышь была на всём экране, выключи сенсорное управление.\n\n"
+                + "Тачпад:\n"
+                + "• веди пальцем — курсор движется;\n"
+                + "• короткое касание — левый клик;\n"
+                + "• задержи палец на месте — вибрация, левая кнопка зажата: тяни, чтобы перетащить, отпусти, чтобы бросить;\n"
+                + "• двойное касание и тянуть — тоже перетаскивание;\n"
+                + "• касание вторым пальцем — правый клик;\n"
+                + "• второй палец вверх-вниз — прокрутка.\n\n"
+                + "Прямое касание: курсор прыгает под палец, левая кнопка зажата, пока палец на экране.\n\n"
+                + "Скорость курсора — ползунок 🖱️ справа.");
+        f.choice("Если задержать палец", new String[]{"0", "1"},
+                new String[]{"Перетаскивание (левая кнопка)", "Правый клик"},
+                String.valueOf(host.store().getLongPressAction()),
+                v -> host.setLongPressAction(Integer.parseInt(v)));
         new AlertDialog.Builder(activity)
                 .setTitle("Жесты мыши")
-                .setMessage("Мышь работает там, где нет кнопок и зон раскладки. "
-                        + "Чтобы мышь была на всём экране, выключи сенсорное управление.\n\n"
-                        + "Тачпад:\n"
-                        + "• веди пальцем — курсор движется;\n"
-                        + "• короткое касание — левый клик;\n"
-                        + "• двойное касание и тянуть — перетаскивание;\n"
-                        + "• долгое касание на месте — правый клик;\n"
-                        + "• второй палец вверх-вниз — прокрутка.\n\n"
-                        + "Прямое касание:\n"
-                        + "• курсор прыгает под палец, левая кнопка зажата, пока палец на экране.\n\n"
-                        + "Скорость курсора — ползунок 🖱️ справа.")
+                .setView(f.view())
                 .setPositiveButton(android.R.string.ok, null)
                 .show();
     }
@@ -420,6 +441,30 @@ public final class FlexPanel {
             modeTiles[i].setBackground(rounded(i == mode ? BLUE : BLUE_DARK, 6));
             modeTiles[i].setTypeface(i == mode ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
         }
+    }
+
+    private void clipboardMenu() {
+        new AlertDialog.Builder(activity)
+                .setTitle("Буфер обмена")
+                .setItems(new String[]{
+                        "📥 Телефон → ПК (потом Ctrl+V на ПК)",
+                        "📤 ПК → телефон",
+                        "📝 Окно ввода текста"}, (d, which) -> {
+                    dismiss();
+                    switch (which) {
+                        case 0:
+                            host.clipboardPhoneToPc();
+                            break;
+                        case 1:
+                            host.clipboardPcToPhone();
+                            break;
+                        default:
+                            host.openTextInput();
+                            break;
+                    }
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
     }
 
     private void powerMenu() {

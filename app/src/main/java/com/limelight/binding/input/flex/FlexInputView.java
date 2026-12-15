@@ -29,7 +29,6 @@ import java.util.List;
 public class FlexInputView extends View {
 
     private static final int TICK_MS = 8;
-    private static final long TAP_MAX_MS = 250;
 
     private final FlexEngine engine;
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -96,7 +95,12 @@ public class FlexInputView extends View {
         long downTime;
         float travel;
         boolean dragging;      // mouse: left button held
-        boolean rightClicked;  // mouse: long press already did a right click
+        boolean rightClicked;  // mouse: a right click was already done
+        boolean moving;        // mouse: finger moved far enough to move the cursor
+        float pendX, pendY;    // mouse: movement held back until it is a real move
+        FlexBinding tap = FlexBinding.NONE;
+        float sens = 1f;
+        boolean canDrag;
     }
 
     // ---------------- system buttons and mouse over the controls ----------------
@@ -121,6 +125,25 @@ public class FlexInputView extends View {
     private float opacityOverride = -1f;
     private final RectF menuRect = new RectF();
     private final RectF keyboardRect = new RectF();
+    public static final int LONG_PRESS_DRAG = 0, LONG_PRESS_RIGHT_CLICK = 1;
+
+    private static final long MOUSE_TAP_MS = 350;
+    private static final long MOUSE_LONG_PRESS_MS = 400;
+    private static final long DOUBLE_TAP_MS = 400;
+    private static final float MOUSE_SLOP_DP = 20f;
+    private static final float MOVE_START_DP = 6f;
+
+    private int longPressAction = LONG_PRESS_DRAG;
+
+    /** What holding a finger still on the mouse area does: drag (left button) or right click. */
+    public void setLongPressAction(int action) {
+        longPressAction = action;
+    }
+
+    public FlexEngine engine() {
+        return engine;
+    }
+
     private Ptr mousePtr;
     private long lastMouseTapUp;
     private float lastTapX, lastTapY;
@@ -337,9 +360,17 @@ public class FlexInputView extends View {
         }
         Live l = hitTest(x, y);
         if (l == null) {
-            if (mouseMode != MOUSE_OFF) {
-                mouseDown(id, x, y, time);
+            if (mousePtr != null) {
+                secondFingerDown(id, x, y, time);
+            } else if (mouseMode != MOUSE_OFF) {
+                mouseDown(id, x, y, time, null);
             }
+            return;
+        }
+        if (l.isTrackpad && l.el.output.equals("mouse") && !l.el.bTap.isEmpty()) {
+            // a mouse area of the profile with clicks: same gestures as the mouse mode
+            mouseDown(id, x, y, time, l);
+            invalidate();
             return;
         }
         Ptr p = new Ptr();
@@ -383,13 +414,12 @@ public class FlexInputView extends View {
         p.travel += (float) Math.hypot(dx, dy);
         if (p.kind != KIND_ELEMENT) {
             if (p.kind == KIND_MOUSE) {
-                if (mouseMode == MOUSE_DIRECT) {
-                    engine.mouseAbsolute(x, y);
-                } else {
-                    engine.moveMouse(dx * mouseSpeed, dy * mouseSpeed);
-                }
+                mouseMove(p, x, y, dx, dy);
             } else if (p.kind == KIND_SCROLL) {
-                engine.scroll(-dy / (40f * density));
+                if (p.moving || p.travel > MOUSE_SLOP_DP * density / 2f) {
+                    p.moving = true;
+                    engine.scroll(-dy / (40f * density));
+                }
             }
             p.lastX = x;
             p.lastY = y;
@@ -455,9 +485,8 @@ public class FlexInputView extends View {
                     l.padX = l.padY = 0;
                     engine.setStick(padSide(l.el.output), l, 0, 0);
                 }
-                if (!l.el.bTap.isEmpty() && time - p.downTime <= TAP_MAX_MS && p.travel <= 12f * density) {
-                    engine.press(l.el.bTap);
-                    engine.release(l.el.bTap);
+                if (!l.el.bTap.isEmpty() && time - p.downTime <= MOUSE_TAP_MS && p.travel <= MOUSE_SLOP_DP * density) {
+                    engine.click(l.el.bTap);
                     haptic();
                 }
             }
@@ -465,48 +494,97 @@ public class FlexInputView extends View {
         invalidate();
     }
 
-    // ---------------- mouse on free areas ----------------
+    // ---------------- mouse gestures ----------------
+    //
+    // Used for the mouse on free areas and for mouse areas of a profile that have a tap binding:
+    //  - move a finger: cursor moves (only after a few dp, so a careless tap doesn't nudge it);
+    //  - short tap: click (the button is held ~60 ms, so games that poll input don't miss it);
+    //  - double tap and drag: drag with the left button;
+    //  - hold still: drag with the left button (or right click, see setLongPressAction);
+    //  - tap with a second finger: right click; move the second finger: scroll.
 
-    private void mouseDown(int id, float x, float y, long time) {
+    private boolean isLeftClick(FlexBinding b) {
+        return b.actions.length == 1 && b.actions[0].type == FlexBinding.MOUSE && b.actions[0].code == 1;
+    }
+
+    private void mouseDown(int id, float x, float y, long time, Live trackpad) {
         final Ptr p = new Ptr();
         p.id = id;
+        p.kind = KIND_MOUSE;
         p.lastX = x;
         p.lastY = y;
         p.downTime = time;
-        if (mousePtr != null) {
-            // a second finger while the mouse is in use: vertical scrolling
-            if (mouseMode == MOUSE_TRACKPAD) {
-                p.kind = KIND_SCROLL;
-                pointers.put(id, p);
-            }
-            return;
+        p.live = trackpad;
+        if (trackpad != null) {
+            trackpad.owner = p;
+            p.tap = trackpad.el.bTap;
+            p.sens = trackpad.el.sensitivity;
+        } else {
+            p.tap = LMB;
+            p.sens = mouseSpeed;
         }
-        p.kind = KIND_MOUSE;
+        p.canDrag = isLeftClick(p.tap);
         pointers.put(id, p);
         mousePtr = p;
-        if (mouseMode == MOUSE_DIRECT) {
+
+        if (trackpad == null && mouseMode == MOUSE_DIRECT) {
             engine.mouseAbsolute(x, y);
             engine.press(LMB);
             p.dragging = true;
+            p.moving = true;
             return;
         }
-        // Trackpad: tap = left click, tap and then drag = drag with left button,
-        // long press without moving = right click
-        if (lastMouseTapUp > 0 && time - lastMouseTapUp < 300 && dist(x, y, lastTapX, lastTapY) < 60f * density) {
+        if (p.canDrag && lastMouseTapUp > 0 && time - lastMouseTapUp < DOUBLE_TAP_MS
+                && dist(x, y, lastTapX, lastTapY) < 80f * density) {
+            // second tap of a double tap: hold the left button and drag
             p.dragging = true;
             engine.press(LMB);
             return;
         }
         longPress = () -> {
             longPress = null;
-            if (mousePtr == p && !p.dragging && p.travel < 12f * density) {
-                engine.press(RMB);
-                engine.release(RMB);
-                p.rightClicked = true;
-                haptic();
+            if (mousePtr != p || p.dragging || p.rightClicked || p.moving
+                    || p.travel > MOUSE_SLOP_DP * density) {
+                return;
             }
+            if (longPressAction == LONG_PRESS_DRAG && p.canDrag) {
+                engine.press(LMB);
+                p.dragging = true;
+            } else {
+                engine.click(RMB);
+                p.rightClicked = true;
+            }
+            haptic();
+            invalidate();
         };
-        handler.postDelayed(longPress, 550);
+        handler.postDelayed(longPress, MOUSE_LONG_PRESS_MS);
+    }
+
+    private void mouseMove(Ptr p, float x, float y, float dx, float dy) {
+        if (p.live == null && mouseMode == MOUSE_DIRECT) {
+            engine.mouseAbsolute(x, y);
+            return;
+        }
+        if (!p.moving) {
+            p.pendX += dx;
+            p.pendY += dy;
+            if (p.dragging || p.travel >= MOVE_START_DP * density) {
+                p.moving = true;
+                engine.moveMouse(p.pendX * p.sens, p.pendY * p.sens);
+            }
+            return;
+        }
+        engine.moveMouse(dx * p.sens, dy * p.sens);
+    }
+
+    private void secondFingerDown(int id, float x, float y, long time) {
+        Ptr p = new Ptr();
+        p.id = id;
+        p.kind = KIND_SCROLL;
+        p.lastX = x;
+        p.lastY = y;
+        p.downTime = time;
+        pointers.put(id, p);
     }
 
     private void systemOrMouseUp(Ptr p, long time) {
@@ -528,18 +606,34 @@ public class FlexInputView extends View {
                     handler.removeCallbacks(longPress);
                     longPress = null;
                 }
+                if (p.live != null && p.live.owner == p) {
+                    p.live.owner = null;
+                }
                 if (p.dragging) {
                     engine.release(LMB);
                     lastMouseTapUp = 0;
-                } else if (!p.rightClicked && time - p.downTime <= 300 && p.travel <= 12f * density) {
-                    engine.press(LMB);
-                    engine.release(LMB);
-                    lastMouseTapUp = time;
+                } else if (!p.tap.isEmpty() && !p.rightClicked && time - p.downTime <= MOUSE_TAP_MS
+                        && p.travel <= MOUSE_SLOP_DP * density) {
+                    engine.click(p.tap);
+                    lastMouseTapUp = Math.max(1, time);
                     lastTapX = p.lastX;
                     lastTapY = p.lastY;
                 }
                 if (mousePtr == p) {
                     mousePtr = null;
+                }
+                break;
+            case KIND_SCROLL:
+                // a quick tap with the second finger = right click
+                if (!p.moving && time - p.downTime <= MOUSE_TAP_MS && p.travel <= MOUSE_SLOP_DP * density
+                        && mousePtr != null && !mousePtr.dragging) {
+                    if (longPress != null) {
+                        handler.removeCallbacks(longPress);
+                        longPress = null;
+                    }
+                    engine.click(RMB);
+                    mousePtr.rightClicked = true;
+                    haptic();
                 }
                 break;
             default:

@@ -35,7 +35,11 @@ import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.NvApp;
 import com.limelight.nvstream.http.NvHTTP;
 import com.limelight.binding.input.flex.FlexEditor;
+import com.limelight.binding.input.flex.FlexBinding;
 import com.limelight.binding.input.flex.FlexEngine;
+import com.limelight.binding.input.flex.FlexForms;
+import com.limelight.binding.input.flex.FlexKeysPanel;
+import com.limelight.binding.input.flex.FlexTextInput;
 import com.limelight.binding.input.flex.FlexInputView;
 import com.limelight.binding.input.flex.FlexOutput;
 import com.limelight.binding.input.flex.FlexPanel;
@@ -1160,6 +1164,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
     private FlexInputView flexInputView;
     private FlexProfileStore flexProfileStore;
     private FlexEditor flexEditor;
+    private FlexKeysPanel flexKeysPanel;
 
     private final ActivityResultLauncher<String[]> flexImportLauncher =
             registerForActivityResult(new ActivityResultContracts.OpenDocument(), this::onFlexProfilePicked);
@@ -1249,6 +1254,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
         flexInputView.setMouseMode(flexStore().getMouseMode());
         flexInputView.setMouseSpeed(flexStore().getMouseSpeed());
         flexInputView.setOpacityOverride(flexStore().getOpacityOverride());
+        flexInputView.setLongPressAction(flexStore().getLongPressAction());
         flexInputView.setHostListener(new FlexInputView.HostListener() {
             @Override
             public void onMenuButton() {
@@ -1257,7 +1263,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
 
             @Override
             public void onKeyboardButton() {
-                toggleKeyboard();
+                showFlexTextInput();
             }
         });
         // Right above the video, below the menu button and other overlays
@@ -1348,6 +1354,36 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
             }
 
             @Override
+            public void setLongPressAction(int action) {
+                flexStore().setLongPressAction(action);
+                flexInputView.setLongPressAction(action);
+            }
+
+            @Override
+            public void openTextInput() {
+                showFlexTextInput();
+            }
+
+            @Override
+            public void openKeysPanel() {
+                showFlexKeysPanel();
+            }
+
+            @Override
+            public void clipboardPhoneToPc() {
+                flexClipboardPhoneToPc();
+            }
+
+            @Override
+            public void clipboardPcToPhone() {
+                flexFetchClipboard(t -> {
+                    if (t != null) {
+                        Toast.makeText(Game.this, "Текст с ПК скопирован в буфер телефона", Toast.LENGTH_SHORT).show();
+                    }
+                });
+            }
+
+            @Override
             public void openEditor() {
                 setControlsOn(true);
                 startFlexEditor(flexInputView.getProfile());
@@ -1424,6 +1460,178 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
                 android.media.AudioManager am = (android.media.AudioManager) getSystemService(Context.AUDIO_SERVICE);
                 int max = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC);
                 am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, Math.round(value * max), 0);
+            }
+        }).show();
+    }
+
+    // ---------------- ArtMobile: text input, clipboard, special keys ----------------
+
+    public void showFlexKeysPanel() {
+        if (flexInputView == null) {
+            return;
+        }
+        if (flexKeysPanel == null) {
+            flexKeysPanel = new FlexKeysPanel(this, (ViewGroup) rootView, flexInputView.engine());
+        }
+        flexKeysPanel.show();
+    }
+
+    private void flexClipboardError(boolean read, String detail) {
+        String perm = read ? "Clipboard Read" : "Clipboard Set";
+        String msg = (detail != null && !detail.isEmpty() ? "Ошибка: " + detail + "\n\n" : "")
+                + "Проверь в панели Apollo (в браузере: https://IP-компьютера:47990, раздел с клиентами) "
+                + "права этого устройства: должно быть разрешено «" + perm + "».";
+        if (!read) {
+            msg += "\n\nМожно также нажать «Напечатать на ПК» в окне ввода текста: тогда буфер не нужен.";
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(read ? "Не удалось взять текст с ПК" : "Не удалось передать текст на ПК")
+                .setMessage(msg)
+                .setPositiveButton(android.R.string.ok, null)
+                .show();
+    }
+
+    /** Puts text into the PC clipboard (Apollo), then runs onOk on the UI thread. */
+    private void flexSendClipboard(final String text, final Runnable onOk) {
+        if (httpConn == null || !connected) {
+            flexClipboardError(false, "нет соединения с ПК");
+            return;
+        }
+        new Thread(() -> {
+            boolean ok;
+            String err = null;
+            try {
+                ok = httpConn.sendClipboard(text);
+            } catch (Exception e) {
+                ok = false;
+                err = e.getMessage();
+            }
+            final boolean fok = ok;
+            final String ferr = err;
+            runOnUiThread(() -> {
+                if (fok) {
+                    onOk.run();
+                } else {
+                    flexClipboardError(false, ferr);
+                }
+            });
+        }).start();
+    }
+
+    /** Reads the PC clipboard into the phone clipboard; the callback gets the text, or null. */
+    private void flexFetchClipboard(final FlexForms.Setter<String> onText) {
+        if (httpConn == null || !connected) {
+            flexClipboardError(true, "нет соединения с ПК");
+            onText.set(null);
+            return;
+        }
+        new Thread(() -> {
+            String text = null;
+            String err = null;
+            try {
+                text = httpConn.getClipboard();
+            } catch (Exception e) {
+                err = e.getMessage();
+            }
+            final String ftext = text;
+            final String ferr = err;
+            runOnUiThread(() -> {
+                if (ftext == null) {
+                    flexClipboardError(true, ferr);
+                    onText.set(null);
+                    return;
+                }
+                // Labelled like Artemis' own sync, so it isn't sent straight back to the PC
+                clipboardManager.setPrimaryClip(ClipData.newPlainText(CLIPBOARD_IDENTIFIER, ftext));
+                onText.set(ftext);
+            });
+        }).start();
+    }
+
+    private void flexClipboardPhoneToPc() {
+        String text = FlexTextInput.phoneClipboard(this);
+        if (text == null || text.isEmpty()) {
+            Toast.makeText(this, "В буфере телефона нет текста", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        flexSendClipboard(text, () -> Toast.makeText(this,
+                "Текст передан в буфер ПК. Нажми Ctrl+V там, где нужно вставить", Toast.LENGTH_LONG).show());
+    }
+
+    private static final FlexBinding FLEX_CTRL_V = FlexBinding.parse("LCTRL+V");
+    private static final FlexBinding FLEX_CTRL_C = FlexBinding.parse("LCTRL+C");
+    private static final FlexBinding FLEX_ENTER = FlexBinding.parse("ENTER");
+
+    public void showFlexTextInput() {
+        if (flexInputView == null) {
+            return;
+        }
+        final FlexEngine engine = flexInputView.engine();
+        new FlexTextInput(this, new FlexTextInput.Host() {
+            @Override
+            public void pasteOnPc(String text, boolean enter, Runnable onDone) {
+                flexSendClipboard(text, () -> {
+                    // give the dialog time to close and the game window its focus back
+                    flexInputView.postDelayed(() -> {
+                        engine.click(FLEX_CTRL_V);
+                        if (enter) {
+                            flexInputView.postDelayed(() -> engine.click(FLEX_ENTER), 250);
+                        }
+                    }, 150);
+                    Toast.makeText(Game.this, "Вставлено на ПК", Toast.LENGTH_SHORT).show();
+                    onDone.run();
+                });
+            }
+
+            @Override
+            public void typeOnPc(String text, boolean enter) {
+                if (conn == null || !connected) {
+                    return;
+                }
+                flexInputView.postDelayed(() -> {
+                    String[] lines = text.split("\n", -1);
+                    for (int i = 0; i < lines.length; i++) {
+                        if (i > 0) {
+                            engine.press(FLEX_ENTER);
+                            engine.release(FLEX_ENTER);
+                        }
+                        String line = lines[i];
+                        // small pieces, never splitting a character
+                        int start = 0;
+                        while (start < line.length()) {
+                            int end = start;
+                            for (int n = 0; n < 24 && end < line.length(); n++) {
+                                end = line.offsetByCodePoints(end, 1);
+                            }
+                            conn.sendUtf8Text(line.substring(start, end));
+                            start = end;
+                        }
+                    }
+                    if (enter) {
+                        flexInputView.postDelayed(() -> engine.click(FLEX_ENTER), 200);
+                    }
+                }, 150);
+            }
+
+            @Override
+            public void fetchPcClipboard(FlexForms.Setter<String> onText) {
+                flexFetchClipboard(onText);
+            }
+
+            @Override
+            public void copyOnPcAndFetch(FlexForms.Setter<String> onText) {
+                engine.click(FLEX_CTRL_C);
+                flexInputView.postDelayed(() -> flexFetchClipboard(onText), 400);
+            }
+
+            @Override
+            public void openKeysPanel() {
+                showFlexKeysPanel();
+            }
+
+            @Override
+            public void liveKeyboard() {
+                toggleKeyboard();
             }
         }).show();
     }
