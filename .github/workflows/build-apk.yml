@@ -61,4 +61,14 @@ jobs:
 
       # Runs after publishing, so a failing test never blocks the APK
       - name: Unit tests (flexible controls)
-        run: ./gradlew --no-daemon testNonRoot_gameDebugUnitTest --tests 'com.limelight.binding.input.flex.*'
+        # Robolectric downloads an Android image from Maven Central, which sometimes
+        # answers "429 Too Many Requests"; retry a few times before giving up
+        run: |
+          for attempt in 1 2 3 4; do
+            if ./gradlew --no-daemon testNonRoot_gameDebugUnitTest --tests 'com.limelight.binding.input.flex.*'; then
+              exit 0
+            fi
+            echo "Attempt $attempt failed, retrying in $((attempt * 30))s"
+            sleep $((attempt * 30))
+          done
+          exit 1
