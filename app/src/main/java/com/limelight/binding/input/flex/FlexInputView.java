@@ -86,12 +86,86 @@ public class FlexInputView extends View {
         }
     }
 
+    private static final int KIND_ELEMENT = 0, KIND_MENU = 1, KIND_KEYBOARD = 2, KIND_MOUSE = 3, KIND_SCROLL = 4;
+
     private static final class Ptr {
         int id;
+        int kind = KIND_ELEMENT;
         Live live;
         float lastX, lastY;
         long downTime;
         float travel;
+        boolean dragging;      // mouse: left button held
+        boolean rightClicked;  // mouse: long press already did a right click
+    }
+
+    // ---------------- system buttons and mouse over the controls ----------------
+
+    /** Always-visible corner buttons, like in Steam Link. */
+    public interface HostListener {
+        void onMenuButton();
+
+        void onKeyboardButton();
+    }
+
+    public static final int MOUSE_OFF = 0, MOUSE_TRACKPAD = 1, MOUSE_DIRECT = 2;
+
+    private static final FlexBinding LMB = FlexBinding.parse("mouse:LEFT");
+    private static final FlexBinding RMB = FlexBinding.parse("mouse:RIGHT");
+
+    private HostListener host;
+    private boolean systemButtons = true;
+    private boolean controlsOn = true;
+    private int mouseMode = MOUSE_OFF;
+    private float mouseSpeed = 1.5f;
+    private float opacityOverride = -1f;
+    private final RectF menuRect = new RectF();
+    private final RectF keyboardRect = new RectF();
+    private Ptr mousePtr;
+    private long lastMouseTapUp;
+    private float lastTapX, lastTapY;
+    private Runnable longPress;
+
+    public void setHostListener(HostListener l) {
+        host = l;
+    }
+
+    public void setSystemButtonsVisible(boolean visible) {
+        systemButtons = visible;
+        invalidate();
+    }
+
+    /** Touch controls of the profile on/off; the corner buttons and the mouse stay. */
+    public void setControlsOn(boolean on) {
+        if (!on) {
+            releaseAll();
+        }
+        controlsOn = on;
+        invalidate();
+    }
+
+    public boolean isControlsOn() {
+        return controlsOn;
+    }
+
+    /** Mouse on touches that don't hit any element: off, trackpad or direct touch. */
+    public void setMouseMode(int mode) {
+        releaseAll();
+        mouseMode = mode;
+    }
+
+    public int getMouseMode() {
+        return mouseMode;
+    }
+
+    public void setMouseSpeed(float speed) {
+        mouseSpeed = speed;
+    }
+
+    /** Overrides the profile's opacity (0..1); a negative value uses the profile's own. */
+    public void setOpacityOverride(float opacity) {
+        opacityOverride = opacity;
+        invalidate();
     }
 
     public FlexInputView(Context context, FlexEngine engine) {
@@ -136,6 +210,9 @@ public class FlexInputView extends View {
     }
 
     private void layoutLives(int w, int h) {
+        float s = 46f * density, m = 10f * density;
+        menuRect.set(m, m, m + s, m + s);
+        keyboardRect.set(w - m - s, m, w - m, m + s);
         for (Live l : lives) {
             FlexProfile.Element e = l.el;
             l.cx = e.x * w;
@@ -152,6 +229,9 @@ public class FlexInputView extends View {
     }
 
     private Live hitTest(float x, float y) {
+        if (!controlsOn) {
+            return null;
+        }
         float hs = profile != null ? Math.max(1f, profile.hitScale) : 1f;
         for (int i = lives.size() - 1; i >= 0; i--) {
             Live l = lives.get(i);
@@ -197,6 +277,11 @@ public class FlexInputView extends View {
         if (editMode) {
             return onEditTouch(e);
         }
+        if (e.getActionMasked() == MotionEvent.ACTION_DOWN && !controlsOn && mouseMode == MOUSE_OFF
+                && systemButtonAt(e.getX(), e.getY()) == 0) {
+            // Nothing of ours here: let Artemis handle the touch as usual
+            return false;
+        }
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
             case MotionEvent.ACTION_POINTER_DOWN: {
@@ -223,9 +308,38 @@ public class FlexInputView extends View {
         return true;
     }
 
+    private int systemButtonAt(float x, float y) {
+        if (!systemButtons) {
+            return 0;
+        }
+        float slop = 8f * density;
+        if (x >= menuRect.left - slop && x <= menuRect.right + slop && y >= menuRect.top - slop && y <= menuRect.bottom + slop) {
+            return KIND_MENU;
+        }
+        if (x >= keyboardRect.left - slop && x <= keyboardRect.right + slop && y >= keyboardRect.top - slop && y <= keyboardRect.bottom + slop) {
+            return KIND_KEYBOARD;
+        }
+        return 0;
+    }
+
     private void pointerDown(int id, float x, float y, long time) {
+        int sys = systemButtonAt(x, y);
+        if (sys != 0) {
+            Ptr p = new Ptr();
+            p.id = id;
+            p.kind = sys;
+            p.lastX = x;
+            p.lastY = y;
+            p.downTime = time;
+            pointers.put(id, p);
+            invalidate();
+            return;
+        }
         Live l = hitTest(x, y);
         if (l == null) {
+            if (mouseMode != MOUSE_OFF) {
+                mouseDown(id, x, y, time);
+            }
             return;
         }
         Ptr p = new Ptr();
@@ -267,6 +381,20 @@ public class FlexInputView extends View {
         float dx = x - p.lastX;
         float dy = y - p.lastY;
         p.travel += (float) Math.hypot(dx, dy);
+        if (p.kind != KIND_ELEMENT) {
+            if (p.kind == KIND_MOUSE) {
+                if (mouseMode == MOUSE_DIRECT) {
+                    engine.mouseAbsolute(x, y);
+                } else {
+                    engine.moveMouse(dx * mouseSpeed, dy * mouseSpeed);
+                }
+            } else if (p.kind == KIND_SCROLL) {
+                engine.scroll(-dy / (40f * density));
+            }
+            p.lastX = x;
+            p.lastY = y;
+            return;
+        }
         Live l = p.live;
 
         if (l.isButton) {
@@ -308,6 +436,11 @@ public class FlexInputView extends View {
             return;
         }
         pointers.remove(id);
+        if (p.kind != KIND_ELEMENT) {
+            systemOrMouseUp(p, time);
+            invalidate();
+            return;
+        }
         Live l = p.live;
         if (l.isButton) {
             releaseButton(l);
@@ -330,6 +463,88 @@ public class FlexInputView extends View {
             }
         }
         invalidate();
+    }
+
+    // ---------------- mouse on free areas ----------------
+
+    private void mouseDown(int id, float x, float y, long time) {
+        final Ptr p = new Ptr();
+        p.id = id;
+        p.lastX = x;
+        p.lastY = y;
+        p.downTime = time;
+        if (mousePtr != null) {
+            // a second finger while the mouse is in use: vertical scrolling
+            if (mouseMode == MOUSE_TRACKPAD) {
+                p.kind = KIND_SCROLL;
+                pointers.put(id, p);
+            }
+            return;
+        }
+        p.kind = KIND_MOUSE;
+        pointers.put(id, p);
+        mousePtr = p;
+        if (mouseMode == MOUSE_DIRECT) {
+            engine.mouseAbsolute(x, y);
+            engine.press(LMB);
+            p.dragging = true;
+            return;
+        }
+        // Trackpad: tap = left click, tap and then drag = drag with left button,
+        // long press without moving = right click
+        if (lastMouseTapUp > 0 && time - lastMouseTapUp < 300 && dist(x, y, lastTapX, lastTapY) < 60f * density) {
+            p.dragging = true;
+            engine.press(LMB);
+            return;
+        }
+        longPress = () -> {
+            longPress = null;
+            if (mousePtr == p && !p.dragging && p.travel < 12f * density) {
+                engine.press(RMB);
+                engine.release(RMB);
+                p.rightClicked = true;
+                haptic();
+            }
+        };
+        handler.postDelayed(longPress, 550);
+    }
+
+    private void systemOrMouseUp(Ptr p, long time) {
+        switch (p.kind) {
+            case KIND_MENU:
+                if (systemButtonAt(p.lastX, p.lastY) == KIND_MENU && host != null) {
+                    haptic();
+                    host.onMenuButton();
+                }
+                break;
+            case KIND_KEYBOARD:
+                if (systemButtonAt(p.lastX, p.lastY) == KIND_KEYBOARD && host != null) {
+                    haptic();
+                    host.onKeyboardButton();
+                }
+                break;
+            case KIND_MOUSE:
+                if (longPress != null) {
+                    handler.removeCallbacks(longPress);
+                    longPress = null;
+                }
+                if (p.dragging) {
+                    engine.release(LMB);
+                    lastMouseTapUp = 0;
+                } else if (!p.rightClicked && time - p.downTime <= 300 && p.travel <= 12f * density) {
+                    engine.press(LMB);
+                    engine.release(LMB);
+                    lastMouseTapUp = time;
+                    lastTapX = p.lastX;
+                    lastTapY = p.lastY;
+                }
+                if (mousePtr == p) {
+                    mousePtr = null;
+                }
+                break;
+            default:
+                break;
+        }
     }
 
     // ---------------- buttons ----------------
@@ -605,6 +820,11 @@ public class FlexInputView extends View {
             l.accX = l.accY = l.padX = l.padY = 0;
         }
         pointers.clear();
+        if (longPress != null) {
+            handler.removeCallbacks(longPress);
+            longPress = null;
+        }
+        mousePtr = null;
         engine.releaseAll();
         invalidate();
     }
@@ -931,7 +1151,7 @@ public class FlexInputView extends View {
     private static final int ACCENT = Color.rgb(79, 195, 247);
 
     private int alpha(float a) {
-        float op = profile != null ? profile.opacity : 0.45f;
+        float op = opacityOverride >= 0 ? opacityOverride : (profile != null ? profile.opacity : 0.45f);
         return Math.max(0, Math.min(255, (int) (255 * a * op)));
     }
 
@@ -942,6 +1162,12 @@ public class FlexInputView extends View {
         }
         if (editMode) {
             drawEdit(c);
+            return;
+        }
+        if (systemButtons) {
+            drawSystemButtons(c);
+        }
+        if (!controlsOn) {
             return;
         }
         for (Live l : lives) {
@@ -970,7 +1196,7 @@ public class FlexInputView extends View {
         if (s == null || s.isEmpty()) {
             return;
         }
-        text.setColor(Color.WHITE);
+        text.setColor(labelColor);
         text.setAlpha(alpha(a));
         float size = r * 0.6f;
         text.setTextSize(size);
@@ -985,7 +1211,66 @@ public class FlexInputView extends View {
     private void drawButton(Canvas c, Live l) {
         boolean pressed = l.pressedLook();
         drawCircle(c, l.cx, l.cy, l.r, pressed);
+        int color = Color.WHITE;
+        if (!pressed && l.el.label != null && l.el.label.length() == 1) {
+            // Xbox colours for A B X Y, like Steam Link
+            switch (l.el.bind.toUpperCase(java.util.Locale.ROOT)) {
+                case "PAD:A": color = Color.rgb(76, 175, 80); break;
+                case "PAD:B": color = Color.rgb(244, 67, 54); break;
+                case "PAD:X": color = Color.rgb(33, 150, 243); break;
+                case "PAD:Y": color = Color.rgb(255, 214, 0); break;
+                default: break;
+            }
+        }
+        labelColor = color;
         drawLabel(c, l.el.displayLabel(), l.cx, l.cy, l.r, 2f);
+        labelColor = Color.WHITE;
+    }
+
+    private int labelColor = Color.WHITE;
+
+    private boolean sysPressed(int kind) {
+        for (int i = 0; i < pointers.size(); i++) {
+            if (pointers.valueAt(i).kind == kind) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void drawSystemButtons(Canvas c) {
+        float rr = 10f * density;
+        for (int k = 0; k < 2; k++) {
+            RectF r = k == 0 ? menuRect : keyboardRect;
+            boolean pressed = sysPressed(k == 0 ? KIND_MENU : KIND_KEYBOARD);
+            fill.setColor(pressed ? ACCENT : Color.BLACK);
+            fill.setAlpha(pressed ? 200 : 110);
+            c.drawRoundRect(r, rr, rr, fill);
+            stroke.setColor(Color.WHITE);
+            stroke.setAlpha(230);
+            c.drawRoundRect(r, rr, rr, stroke);
+            fill.setColor(Color.WHITE);
+            fill.setAlpha(240);
+            float cx = r.centerX(), cy = r.centerY();
+            if (k == 0) {
+                float dot = 2.6f * density, gap = 8f * density;
+                c.drawCircle(cx - gap, cy, dot, fill);
+                c.drawCircle(cx, cy, dot, fill);
+                c.drawCircle(cx + gap, cy, dot, fill);
+            } else {
+                RectF kb = new RectF(cx - 13f * density, cy - 8f * density, cx + 13f * density, cy + 8f * density);
+                c.drawRoundRect(kb, 3f * density, 3f * density, stroke);
+                float ks = 2.4f * density;
+                for (int row = 0; row < 2; row++) {
+                    for (int col = 0; col < 5; col++) {
+                        float kx = kb.left + 4.5f * density + col * 4.2f * density;
+                        float ky = kb.top + 4f * density + row * 3.8f * density;
+                        c.drawRect(kx, ky, kx + ks, ky + ks * 0.8f, fill);
+                    }
+                }
+                c.drawRect(cx - 6f * density, kb.bottom - 4.5f * density, cx + 6f * density, kb.bottom - 3f * density, fill);
+            }
+        }
     }
 
     private void drawStick(Canvas c, Live l) {

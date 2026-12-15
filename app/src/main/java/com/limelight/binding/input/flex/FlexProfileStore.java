@@ -35,6 +35,41 @@ public final class FlexProfileStore {
         return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
+    // ---- quick settings of the corner panel ----
+
+    public boolean isControlsOn() {
+        return prefs().getBoolean("controls_on", true);
+    }
+
+    public void setControlsOn(boolean on) {
+        prefs().edit().putBoolean("controls_on", on).apply();
+    }
+
+    public int getMouseMode() {
+        return prefs().getInt("mouse_mode", FlexInputView.MOUSE_OFF);
+    }
+
+    public void setMouseMode(int mode) {
+        prefs().edit().putInt("mouse_mode", mode).apply();
+    }
+
+    public float getMouseSpeed() {
+        return prefs().getFloat("mouse_speed", 1.5f);
+    }
+
+    public void setMouseSpeed(float speed) {
+        prefs().edit().putFloat("mouse_speed", speed).apply();
+    }
+
+    /** Negative = use each profile's own opacity. */
+    public float getOpacityOverride() {
+        return prefs().getFloat("opacity_override", -1f);
+    }
+
+    public void setOpacityOverride(float opacity) {
+        prefs().edit().putFloat("opacity_override", opacity).apply();
+    }
+
     public List<FlexProfile> presets() {
         return FlexProfile.presets();
     }

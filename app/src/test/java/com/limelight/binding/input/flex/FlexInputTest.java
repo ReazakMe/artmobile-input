@@ -43,6 +43,14 @@ public class FlexInputTest {
             mdy += dy;
         }
 
+        float absX = -1, absY = -1;
+
+        @Override
+        public void sendMouseAbsolute(float viewX, float viewY) {
+            absX = viewX;
+            absY = viewY;
+        }
+
         @Override
         public void sendMouseButton(byte button, boolean down) {
             mouse.add((down ? "+" : "-") + button);
@@ -323,5 +331,84 @@ public class FlexInputTest {
         for (String k : new String[]{"button", "stick_keys", "stick_pad", "stick_fixed", "dpad", "mouse", "camera", "scroll"}) {
             FlexProfile.newElement(k).compile(0);
         }
+    }
+
+    @Test
+    public void cornerMenuButtonCallsHostAndSendsNothing() {
+        Rec rec = new Rec();
+        FlexInputView v = view(rec, preset("Шутер"));
+        final int[] menu = {0}, kb = {0};
+        v.setHostListener(new FlexInputView.HostListener() {
+            @Override
+            public void onMenuButton() {
+                menu[0]++;
+            }
+
+            @Override
+            public void onKeyboardButton() {
+                kb[0]++;
+            }
+        });
+        touch(v, MotionEvent.ACTION_DOWN, 30, 30);
+        touch(v, MotionEvent.ACTION_UP, 30, 30);
+        assertEquals(1, menu[0]);
+        touch(v, MotionEvent.ACTION_DOWN, W - 30, 30);
+        touch(v, MotionEvent.ACTION_UP, W - 30, 30);
+        assertEquals(1, kb[0]);
+        assertTrue(rec.keys.isEmpty());
+        assertTrue(rec.mouse.isEmpty());
+    }
+
+    @Test
+    public void mouseOverControlsWorksOnFreeAreasOnly() {
+        Rec rec = new Rec();
+        FlexInputView v = view(rec, preset("Геймпад"));
+        v.setMouseMode(FlexInputView.MOUSE_TRACKPAD);
+        v.setMouseSpeed(2f);
+        // top middle: no element there (sticks start at 20% height)
+        touch(v, MotionEvent.ACTION_DOWN, 1500, 120);
+        touch(v, MotionEvent.ACTION_MOVE, 1530, 135);
+        touch(v, MotionEvent.ACTION_UP, 1530, 135);
+        assertEquals(60, rec.mdx);
+        assertEquals(30, rec.mdy);
+        assertTrue(rec.mouse.isEmpty());          // moved, so not a click
+        // a tap clicks
+        touch(v, MotionEvent.ACTION_DOWN, 1500, 120);
+        touch(v, MotionEvent.ACTION_UP, 1500, 120);
+        assertEquals("+1", rec.mouse.get(0));
+        assertEquals("-1", rec.mouse.get(1));
+        // the A button still works as a button
+        touch(v, MotionEvent.ACTION_DOWN, 0.86f * W, 0.78f * H);
+        assertEquals(0x1000, rec.buttons);
+        touch(v, MotionEvent.ACTION_UP, 0.86f * W, 0.78f * H);
+    }
+
+    @Test
+    public void directMouseAndControlsOff() {
+        Rec rec = new Rec();
+        FlexInputView v = view(rec, preset("Геймпад"));
+        v.setControlsOn(false);
+        v.setMouseMode(FlexInputView.MOUSE_DIRECT);
+        // where the A button would be: now plain mouse
+        touch(v, MotionEvent.ACTION_DOWN, 0.86f * W, 0.78f * H);
+        assertEquals(0, rec.buttons);
+        assertEquals("+1", rec.mouse.get(0));
+        assertEquals(0.86f * W, rec.absX, 1f);
+        touch(v, MotionEvent.ACTION_UP, 0.86f * W, 0.78f * H);
+        assertEquals("-1", rec.mouse.get(1));
+    }
+
+    @Test
+    public void controlsAndMouseOffLetArtemisHandleTouches() {
+        Rec rec = new Rec();
+        FlexInputView v = view(rec, preset("Геймпад"));
+        v.setControlsOn(false);
+        v.setMouseMode(FlexInputView.MOUSE_OFF);
+        MotionEvent e = MotionEvent.obtain(0, 10, MotionEvent.ACTION_DOWN, 1200, 600, 0);
+        assertFalse(v.onTouchEvent(e));
+        e.recycle();
+        MotionEvent m = MotionEvent.obtain(0, 10, MotionEvent.ACTION_DOWN, 30, 30, 0);
+        assertTrue(v.onTouchEvent(m));   // the corner button still works
+        m.recycle();
     }
 }

@@ -198,6 +198,11 @@ public final class FlexEngine {
         }
     }
 
+    /** Absolute cursor position, in input-layer coordinates. */
+    public void mouseAbsolute(float viewX, float viewY) {
+        out.sendMouseAbsolute(viewX, viewY);
+    }
+
     private float scrollRem;
 
     /** Wheel in notches (fractions allowed), positive = up. */

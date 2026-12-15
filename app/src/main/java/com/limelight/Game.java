@@ -38,6 +38,7 @@ import com.limelight.binding.input.flex.FlexEditor;
 import com.limelight.binding.input.flex.FlexEngine;
 import com.limelight.binding.input.flex.FlexInputView;
 import com.limelight.binding.input.flex.FlexOutput;
+import com.limelight.binding.input.flex.FlexPanel;
 import com.limelight.binding.input.flex.FlexProfile;
 import com.limelight.binding.input.flex.FlexProfileStore;
 import com.limelight.nvstream.input.KeyboardPacket;
@@ -1185,6 +1186,21 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
         }
 
         @Override
+        public void sendMouseAbsolute(float viewX, float viewY) {
+            if (conn == null || !connected || streamContainer == null) {
+                return;
+            }
+            // The flexible layer covers the whole screen; map onto the video like Artemis does
+            int w = streamContainer.getWidth(), h = streamContainer.getHeight();
+            if (w <= 0 || h <= 0) {
+                return;
+            }
+            float x = Math.min(Math.max(viewX - streamContainer.getX(), 0), w);
+            float y = Math.min(Math.max(viewY - streamContainer.getY(), 0), h);
+            conn.sendMousePosition((short) x, (short) y, (short) w, (short) h);
+        }
+
+        @Override
         public void sendMouseButton(byte button, boolean down) {
             if (conn == null || !connected) {
                 return;
@@ -1229,6 +1245,21 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
         }
         flexInputView = new FlexInputView(this, new FlexEngine(flexOutput));
         flexInputView.setProfile(flexStore().selected());
+        flexInputView.setControlsOn(flexStore().isControlsOn());
+        flexInputView.setMouseMode(flexStore().getMouseMode());
+        flexInputView.setMouseSpeed(flexStore().getMouseSpeed());
+        flexInputView.setOpacityOverride(flexStore().getOpacityOverride());
+        flexInputView.setHostListener(new FlexInputView.HostListener() {
+            @Override
+            public void onMenuButton() {
+                showFlexPanel();
+            }
+
+            @Override
+            public void onKeyboardButton() {
+                toggleKeyboard();
+            }
+        });
         // Right above the video, below the menu button and other overlays
         ViewGroup root = (ViewGroup) rootView;
         int index = root.indexOfChild(streamContainer) + 1;
@@ -1268,6 +1299,133 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
         }
         flexInputView.setProfile(p);
         Toast.makeText(this, getString(R.string.flex_enabled_toast, p.name), Toast.LENGTH_SHORT).show();
+    }
+
+    /** The Steam Link-like quick panel behind the "…" corner button. */
+    public void showFlexPanel() {
+        if (flexInputView == null || isFlexEditing()) {
+            return;
+        }
+        new FlexPanel(this, new FlexPanel.Host() {
+            @Override
+            public FlexProfileStore store() {
+                return flexStore();
+            }
+
+            @Override
+            public FlexInputView view() {
+                return flexInputView;
+            }
+
+            @Override
+            public void selectProfile(FlexProfile p) {
+                flexStore().select(p.name);
+                flexInputView.setProfile(p);
+            }
+
+            @Override
+            public void setControlsOn(boolean on) {
+                flexStore().setControlsOn(on);
+                flexInputView.setControlsOn(on);
+            }
+
+            @Override
+            public void setMouseMode(int mode) {
+                flexStore().setMouseMode(mode);
+                flexInputView.setMouseMode(mode);
+            }
+
+            @Override
+            public void setMouseSpeed(float speed) {
+                flexStore().setMouseSpeed(speed);
+                flexInputView.setMouseSpeed(speed);
+            }
+
+            @Override
+            public void setOpacityOverride(float opacity) {
+                flexStore().setOpacityOverride(opacity);
+                flexInputView.setOpacityOverride(opacity);
+            }
+
+            @Override
+            public void openEditor() {
+                setControlsOn(true);
+                startFlexEditor(flexInputView.getProfile());
+            }
+
+            @Override
+            public void openProfilesMenu() {
+                showFlexInputMenu();
+            }
+
+            @Override
+            public void newProfile() {
+                setControlsOn(true);
+                FlexProfile p = new FlexProfile();
+                p.name = getString(R.string.flex_new_name);
+                startFlexEditor(p);
+            }
+
+            @Override
+            public void disconnect() {
+                Game.this.disconnect();
+            }
+
+            @Override
+            public void quit() {
+                Game.this.quit();
+            }
+
+            @Override
+            public void toggleHud() {
+                Game.this.toggleHUD();
+            }
+
+            @Override
+            public void openStreamMenu() {
+                showGameMenu(null);
+            }
+
+            @Override
+            public void toggleKeyboard() {
+                Game.this.toggleKeyboard();
+            }
+
+            @Override
+            public float getBrightness() {
+                float b = getWindow().getAttributes().screenBrightness;
+                if (b >= 0) {
+                    return b;
+                }
+                try {
+                    return android.provider.Settings.System.getInt(getContentResolver(),
+                            android.provider.Settings.System.SCREEN_BRIGHTNESS) / 255f;
+                } catch (Exception e) {
+                    return 0.5f;
+                }
+            }
+
+            @Override
+            public void setBrightness(float value) {
+                android.view.WindowManager.LayoutParams lp = getWindow().getAttributes();
+                lp.screenBrightness = value;
+                getWindow().setAttributes(lp);
+            }
+
+            @Override
+            public float getVolume() {
+                android.media.AudioManager am = (android.media.AudioManager) getSystemService(Context.AUDIO_SERVICE);
+                int max = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC);
+                return max > 0 ? am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) / (float) max : 0f;
+            }
+
+            @Override
+            public void setVolume(float value) {
+                android.media.AudioManager am = (android.media.AudioManager) getSystemService(Context.AUDIO_SERVICE);
+                int max = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC);
+                am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, Math.round(value * max), 0);
+            }
+        }).show();
     }
 
     private boolean isFlexEditing() {

@@ -361,13 +361,13 @@ public final class FlexProfile {
         s.elements.add(button(0.66f, 0.85f, 0.12f, "R", "R"));
         s.elements.add(button(0.64f, 0.36f, 0.11f, "E", "E"));
         s.elements.add(button(0.78f, 0.28f, 0.11f, "G", "G"));
-        s.elements.add(button(0.04f, 0.08f, 0.09f, "Esc", "ESC"));
-        s.elements.add(button(0.12f, 0.08f, 0.09f, "Tab", "TAB"));
-        s.elements.add(button(0.20f, 0.08f, 0.09f, "Q", "Q"));
-        s.elements.add(button(0.29f, 0.08f, 0.10f, "Бег", "LSHIFT", "toggle"));
-        s.elements.add(button(0.42f, 0.08f, 0.09f, "1", "1"));
-        s.elements.add(button(0.50f, 0.08f, 0.09f, "2", "2"));
-        s.elements.add(button(0.58f, 0.08f, 0.09f, "3", "3"));
+        s.elements.add(button(0.11f, 0.08f, 0.09f, "Esc", "ESC"));
+        s.elements.add(button(0.18f, 0.08f, 0.09f, "Tab", "TAB"));
+        s.elements.add(button(0.25f, 0.08f, 0.09f, "Q", "Q"));
+        s.elements.add(button(0.33f, 0.08f, 0.10f, "Бег", "LSHIFT", "toggle"));
+        s.elements.add(button(0.45f, 0.08f, 0.09f, "1", "1"));
+        s.elements.add(button(0.52f, 0.08f, 0.09f, "2", "2"));
+        s.elements.add(button(0.59f, 0.08f, 0.09f, "3", "3"));
         list.add(s);
 
         // 2. Gamepad with Steam Link-like floating sticks
@@ -383,10 +383,10 @@ public final class FlexProfile {
         g.elements.add(button(0.94f, 0.62f, 0.14f, "B", "pad:B"));
         g.elements.add(button(0.78f, 0.62f, 0.14f, "X", "pad:X"));
         g.elements.add(button(0.86f, 0.46f, 0.14f, "Y", "pad:Y"));
-        g.elements.add(button(0.07f, 0.10f, 0.13f, "LB", "pad:LB"));
-        g.elements.add(button(0.19f, 0.10f, 0.13f, "LT", "pad:LT"));
-        g.elements.add(button(0.93f, 0.10f, 0.13f, "RB", "pad:RB"));
-        g.elements.add(button(0.81f, 0.10f, 0.13f, "RT", "pad:RT"));
+        g.elements.add(button(0.13f, 0.10f, 0.13f, "LB", "pad:LB"));
+        g.elements.add(button(0.25f, 0.10f, 0.13f, "LT", "pad:LT"));
+        g.elements.add(button(0.87f, 0.10f, 0.13f, "RB", "pad:RB"));
+        g.elements.add(button(0.75f, 0.10f, 0.13f, "RT", "pad:RT"));
         g.elements.add(button(0.42f, 0.08f, 0.09f, "Back", "pad:BACK"));
         g.elements.add(button(0.50f, 0.08f, 0.09f, "Home", "pad:GUIDE"));
         g.elements.add(button(0.58f, 0.08f, 0.09f, "Start", "pad:START"));
@@ -406,14 +406,14 @@ public final class FlexProfile {
         a.elements.add(button(0.64f, 0.34f, 0.11f, "Q", "Q"));
         a.elements.add(button(0.77f, 0.27f, 0.11f, "F", "F"));
         a.elements.add(button(0.90f, 0.25f, 0.11f, "R", "R"));
-        a.elements.add(button(0.04f, 0.08f, 0.09f, "Esc", "ESC"));
-        a.elements.add(button(0.12f, 0.08f, 0.09f, "Tab", "TAB"));
-        a.elements.add(button(0.20f, 0.08f, 0.09f, "I", "I"));
-        a.elements.add(button(0.28f, 0.08f, 0.09f, "M", "M"));
-        a.elements.add(button(0.40f, 0.08f, 0.09f, "1", "1"));
-        a.elements.add(button(0.48f, 0.08f, 0.09f, "2", "2"));
+        a.elements.add(button(0.11f, 0.08f, 0.09f, "Esc", "ESC"));
+        a.elements.add(button(0.18f, 0.08f, 0.09f, "Tab", "TAB"));
+        a.elements.add(button(0.25f, 0.08f, 0.09f, "I", "I"));
+        a.elements.add(button(0.32f, 0.08f, 0.09f, "M", "M"));
+        a.elements.add(button(0.42f, 0.08f, 0.09f, "1", "1"));
+        a.elements.add(button(0.49f, 0.08f, 0.09f, "2", "2"));
         a.elements.add(button(0.56f, 0.08f, 0.09f, "3", "3"));
-        a.elements.add(button(0.64f, 0.08f, 0.09f, "4", "4"));
+        a.elements.add(button(0.63f, 0.08f, 0.09f, "4", "4"));
         list.add(a);
 
         // 4. Strategy: the whole screen is a trackpad, tap = left click
@@ -427,7 +427,7 @@ public final class FlexProfile {
         t.elements.add(button(0.06f, 0.90f, 0.12f, "Shift", "LSHIFT"));
         t.elements.add(button(0.17f, 0.90f, 0.12f, "Ctrl", "LCTRL"));
         t.elements.add(button(0.28f, 0.90f, 0.12f, "Пробел", "SPACE"));
-        t.elements.add(button(0.04f, 0.08f, 0.09f, "Esc", "ESC"));
+        t.elements.add(button(0.11f, 0.08f, 0.09f, "Esc", "ESC"));
         for (int i = 1; i <= 6; i++) {
             t.elements.add(button(0.30f + (i - 1) * 0.07f, 0.08f, 0.09f, String.valueOf(i), String.valueOf(i)));
         }
@@ -445,8 +445,8 @@ public final class FlexProfile {
         r.elements.add(button(0.86f, 0.24f, 0.11f, "Y", "pad:Y"));
         r.elements.add(button(0.94f, 0.34f, 0.11f, "B", "pad:B"));
         r.elements.add(button(0.86f, 0.44f, 0.11f, "A", "pad:A"));
-        r.elements.add(button(0.07f, 0.10f, 0.12f, "LB", "pad:LB"));
-        r.elements.add(button(0.19f, 0.10f, 0.12f, "RB", "pad:RB"));
+        r.elements.add(button(0.13f, 0.10f, 0.12f, "LB", "pad:LB"));
+        r.elements.add(button(0.25f, 0.10f, 0.12f, "RB", "pad:RB"));
         r.elements.add(button(0.42f, 0.08f, 0.09f, "Back", "pad:BACK"));
         r.elements.add(button(0.58f, 0.08f, 0.09f, "Start", "pad:START"));
         list.add(r);
@@ -463,10 +463,10 @@ public final class FlexProfile {
         d.elements.add(button(0.23f, 0.89f, 0.11f, "Отмена", "LCTRL+Z"));
         d.elements.add(button(0.32f, 0.89f, 0.11f, "Enter", "ENTER"));
         d.elements.add(button(0.41f, 0.89f, 0.11f, "⌫", "BACKSPACE", "turbo"));
-        d.elements.add(button(0.04f, 0.08f, 0.09f, "Esc", "ESC"));
-        d.elements.add(button(0.12f, 0.08f, 0.09f, "Win", "LWIN"));
-        d.elements.add(button(0.21f, 0.08f, 0.10f, "Alt+Tab", "LALT+TAB"));
-        d.elements.add(button(0.30f, 0.08f, 0.09f, "Win+D", "LWIN+D"));
+        d.elements.add(button(0.11f, 0.08f, 0.09f, "Esc", "ESC"));
+        d.elements.add(button(0.18f, 0.08f, 0.09f, "Win", "LWIN"));
+        d.elements.add(button(0.26f, 0.08f, 0.10f, "Alt+Tab", "LALT+TAB"));
+        d.elements.add(button(0.34f, 0.08f, 0.09f, "Win+D", "LWIN+D"));
         list.add(d);
 
         for (FlexProfile p : list) {

@@ -11,6 +11,12 @@ public interface FlexOutput {
 
     void sendMouseMove(int dx, int dy);
 
+    /**
+     * Puts the cursor at a point of the stream, given in coordinates of the full-screen
+     * input layer (the activity maps them onto the video).
+     */
+    void sendMouseAbsolute(float viewX, float viewY);
+
     /** Moonlight mouse button index: 1 left, 2 middle, 3 right, 4 X1, 5 X2. */
     void sendMouseButton(byte button, boolean down);
 
