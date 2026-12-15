@@ -34,6 +34,7 @@ import com.limelight.nvstream.StreamConfiguration;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.NvApp;
 import com.limelight.nvstream.http.NvHTTP;
+import com.limelight.binding.input.flex.FlexEditor;
 import com.limelight.binding.input.flex.FlexEngine;
 import com.limelight.binding.input.flex.FlexInputView;
 import com.limelight.binding.input.flex.FlexOutput;
@@ -1157,6 +1158,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
 
     private FlexInputView flexInputView;
     private FlexProfileStore flexProfileStore;
+    private FlexEditor flexEditor;
 
     private final ActivityResultLauncher<String[]> flexImportLauncher =
             registerForActivityResult(new ActivityResultContracts.OpenDocument(), this::onFlexProfilePicked);
@@ -1268,8 +1270,33 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
         Toast.makeText(this, getString(R.string.flex_enabled_toast, p.name), Toast.LENGTH_SHORT).show();
     }
 
+    private boolean isFlexEditing() {
+        return flexEditor != null && flexEditor.isActive();
+    }
+
+    private void startFlexEditor(FlexProfile profile) {
+        if (!isFlexInputShown()) {
+            setFlexInputEnabled(true);
+        }
+        if (flexEditor == null) {
+            flexEditor = new FlexEditor(this, (ViewGroup) rootView, flexInputView, flexStore(), saved -> {
+                // Cancelled a brand new (empty) profile: go back to the selected one
+                if (saved == null && flexInputView.getProfile().elements.isEmpty()) {
+                    flexInputView.setProfile(flexStore().selected());
+                }
+            });
+        }
+        if (!isFlexEditing()) {
+            flexEditor.start(profile);
+        }
+    }
+
     /** In-game menu: turn the layer on/off, pick a profile, import or export one. */
     public void showFlexInputMenu() {
+        if (isFlexEditing()) {
+            Toast.makeText(this, R.string.flex_finish_editing_first, Toast.LENGTH_LONG).show();
+            return;
+        }
         final java.util.List<FlexProfile> profiles = flexStore().all();
         final String current = isFlexInputShown() ? flexInputView.getProfile().name : null;
         final java.util.List<String> labels = new java.util.ArrayList<>();
@@ -1277,6 +1304,18 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
 
         labels.add(getString(isFlexInputShown() ? R.string.flex_disable : R.string.flex_enable));
         actions.add(this::toggleFlexInput);
+
+        if (isFlexInputShown()) {
+            labels.add(getString(R.string.flex_edit));
+            actions.add(() -> startFlexEditor(flexInputView.getProfile()));
+        }
+
+        labels.add(getString(R.string.flex_new));
+        actions.add(() -> {
+            FlexProfile p = new FlexProfile();
+            p.name = getString(R.string.flex_new_name);
+            startFlexEditor(p);
+        });
 
         for (final FlexProfile p : profiles) {
             boolean mine = flexStore().isUserProfile(p.name);

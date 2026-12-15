@@ -14,4 +14,8 @@
     <string name="flex_disabled_toast">Flexible controls off</string>
     <string name="flex_import_error">Could not load the profile: %1$s</string>
     <string name="flex_exported">Profile saved</string>
+    <string name="flex_edit">Edit layout</string>
+    <string name="flex_new">New empty profile</string>
+    <string name="flex_new_name">New profile</string>
+    <string name="flex_finish_editing_first">Save or cancel the layout editing first (buttons at the top of the screen)</string>
 </resources>

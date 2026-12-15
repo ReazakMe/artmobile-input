@@ -3,6 +3,7 @@ package com.limelight.binding.input.flex;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.DashPathEffect;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
@@ -192,6 +193,9 @@ public class FlexInputView extends View {
     public boolean onTouchEvent(MotionEvent e) {
         if (profile == null) {
             return false;
+        }
+        if (editMode) {
+            return onEditTouch(e);
         }
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
@@ -623,6 +627,305 @@ public class FlexInputView extends View {
         return getVisibility() == VISIBLE;
     }
 
+    // ---------------- edit mode ----------------
+
+    /** Callbacks of the layout editor. */
+    public interface EditListener {
+        /** A short tap on an element: open its settings. */
+        void onElementTapped(int index);
+
+        /** An element was moved or resized by dragging. */
+        void onLayoutChanged();
+    }
+
+    private boolean editMode;
+    private EditListener editListener;
+    private int selected = -1;
+    private int dragIndex = -1;
+    private int dragCorner = -1;   // -1 move, 0 top-left, 1 top-right, 2 bottom-left, 3 bottom-right
+    private int dragPointer = -1;
+    private float dragStartX, dragStartY;
+    private boolean dragMoved;
+    private final float[] dragOrig = new float[4];
+
+    private final Paint dashed = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+    /** In edit mode touches move elements instead of sending input to the PC. */
+    public void setEditMode(boolean on, EditListener listener) {
+        releaseAll();
+        editMode = on;
+        editListener = listener;
+        selected = -1;
+        dragIndex = -1;
+        invalidate();
+    }
+
+    public boolean isEditMode() {
+        return editMode;
+    }
+
+    public void setSelected(int index) {
+        selected = index;
+        invalidate();
+    }
+
+    /** Call after changing element positions or sizes from outside. */
+    public void relayout() {
+        layoutLives(getWidth(), getHeight());
+        invalidate();
+    }
+
+    private float handleRadius() {
+        return 14f * density;
+    }
+
+    private float[] corners(Live l) {
+        RectF r = l.region;
+        return new float[]{r.left, r.top, r.right, r.top, r.left, r.bottom, r.right, r.bottom};
+    }
+
+    private int editHit(float x, float y) {
+        // 1. corner handles of the selected zone
+        if (selected >= 0 && selected < lives.size() && lives.get(selected).el.isFloating()) {
+            float[] c = corners(lives.get(selected));
+            for (int k = 0; k < 4; k++) {
+                if (dist(x, y, c[k * 2], c[k * 2 + 1]) <= handleRadius() * 2.2f) {
+                    dragCorner = k;
+                    return selected;
+                }
+            }
+        }
+        dragCorner = -1;
+        // 2. round elements (buttons, fixed sticks and d-pads), topmost first
+        float hs = Math.max(1f, profile.hitScale);
+        for (int i = lives.size() - 1; i >= 0; i--) {
+            Live l = lives.get(i);
+            if (!l.el.isFloating() && dist(x, y, l.cx, l.cy) <= Math.max(l.r * hs, 20f * density)) {
+                return i;
+            }
+        }
+        // 3. zones: the smallest one under the finger, so a thin strip wins over a full-screen pad
+        int best = -1;
+        float bestArea = Float.MAX_VALUE;
+        for (int i = 0; i < lives.size(); i++) {
+            Live l = lives.get(i);
+            if (l.el.isFloating() && l.region.contains(x, y)) {
+                float area = l.region.width() * l.region.height();
+                if (area < bestArea) {
+                    bestArea = area;
+                    best = i;
+                }
+            }
+        }
+        return best;
+    }
+
+    private boolean onEditTouch(MotionEvent e) {
+        int action = e.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            float x = e.getX(), y = e.getY();
+            dragPointer = e.getPointerId(0);
+            dragIndex = editHit(x, y);
+            dragStartX = x;
+            dragStartY = y;
+            dragMoved = false;
+            if (dragIndex >= 0) {
+                FlexProfile.Element el = lives.get(dragIndex).el;
+                if (el.isFloating()) {
+                    System.arraycopy(el.region, 0, dragOrig, 0, 4);
+                } else {
+                    dragOrig[0] = el.x;
+                    dragOrig[1] = el.y;
+                }
+                if (dragCorner < 0 || dragIndex != selected) {
+                    selected = dragIndex;
+                }
+            }
+            invalidate();
+            return true;
+        }
+        int idx = e.findPointerIndex(dragPointer);
+        if (idx < 0) {
+            return true;
+        }
+        float x = e.getX(idx), y = e.getY(idx);
+        switch (action) {
+            case MotionEvent.ACTION_MOVE:
+                if (dragIndex < 0) {
+                    break;
+                }
+                if (!dragMoved && dist(x, y, dragStartX, dragStartY) < 10f * density) {
+                    break;
+                }
+                dragMoved = true;
+                applyDrag(lives.get(dragIndex).el, (x - dragStartX) / getWidth(), (y - dragStartY) / getHeight());
+                layoutLives(getWidth(), getHeight());
+                invalidate();
+                break;
+            case MotionEvent.ACTION_UP:
+                if (dragIndex >= 0 && editListener != null) {
+                    if (dragMoved) {
+                        editListener.onLayoutChanged();
+                    } else {
+                        editListener.onElementTapped(dragIndex);
+                    }
+                } else if (!dragMoved) {
+                    selected = -1;
+                }
+                dragIndex = -1;
+                dragPointer = -1;
+                invalidate();
+                break;
+            case MotionEvent.ACTION_CANCEL:
+                dragIndex = -1;
+                dragPointer = -1;
+                invalidate();
+                break;
+        }
+        return true;
+    }
+
+    private static float clamp(float v, float lo, float hi) {
+        return Math.max(lo, Math.min(hi, v));
+    }
+
+    private static float round3(float v) {
+        return Math.round(v * 1000f) / 1000f;
+    }
+
+    private static final float MIN_ZONE = 0.06f;
+
+    private void applyDrag(FlexProfile.Element el, float fx, float fy) {
+        if (!el.isFloating()) {
+            el.x = round3(clamp(dragOrig[0] + fx, 0f, 1f));
+            el.y = round3(clamp(dragOrig[1] + fy, 0f, 1f));
+            return;
+        }
+        float l = dragOrig[0], t = dragOrig[1], r = dragOrig[2], b = dragOrig[3];
+        switch (dragCorner) {
+            case -1: {
+                float w = r - l, h = b - t;
+                l = clamp(l + fx, 0f, 1f - w);
+                t = clamp(t + fy, 0f, 1f - h);
+                r = l + w;
+                b = t + h;
+                break;
+            }
+            case 0:
+                l = clamp(l + fx, 0f, r - MIN_ZONE);
+                t = clamp(t + fy, 0f, b - MIN_ZONE);
+                break;
+            case 1:
+                r = clamp(r + fx, l + MIN_ZONE, 1f);
+                t = clamp(t + fy, 0f, b - MIN_ZONE);
+                break;
+            case 2:
+                l = clamp(l + fx, 0f, r - MIN_ZONE);
+                b = clamp(b + fy, t + MIN_ZONE, 1f);
+                break;
+            default:
+                r = clamp(r + fx, l + MIN_ZONE, 1f);
+                b = clamp(b + fy, t + MIN_ZONE, 1f);
+                break;
+        }
+        el.region[0] = round3(l);
+        el.region[1] = round3(t);
+        el.region[2] = round3(r);
+        el.region[3] = round3(b);
+    }
+
+    private static String typeTitle(FlexProfile.Element el) {
+        switch (el.type) {
+            case "stick":
+                return "Стик";
+            case "dpad":
+                return "Крестовина";
+            case "trackpad":
+                switch (el.output) {
+                    case "scroll":
+                        return "Прокрутка";
+                    case "mouse":
+                        return "Мышь";
+                    default:
+                        return "Камера";
+                }
+            default:
+                return "Кнопка";
+        }
+    }
+
+    private void drawEdit(Canvas c) {
+        dashed.setStyle(Paint.Style.STROKE);
+        dashed.setStrokeWidth(2f * density);
+        dashed.setPathEffect(new DashPathEffect(new float[]{10f * density, 6f * density}, 0));
+
+        // zones first, so round elements stay visible on top
+        for (int i = 0; i < lives.size(); i++) {
+            Live l = lives.get(i);
+            if (!l.el.isFloating()) {
+                continue;
+            }
+            boolean sel = i == selected;
+            fill.setColor(sel ? ACCENT : Color.WHITE);
+            fill.setAlpha(sel ? 60 : 22);
+            c.drawRoundRect(l.region, 12f * density, 12f * density, fill);
+            dashed.setColor(sel ? ACCENT : Color.WHITE);
+            dashed.setAlpha(sel ? 255 : 150);
+            c.drawRoundRect(l.region, 12f * density, 12f * density, dashed);
+
+            String title = l.el.label != null && !l.el.label.isEmpty()
+                    ? l.el.label : typeTitle(l.el);
+            float r = Math.max(18f * density, Math.min(l.region.width(), l.region.height()) * 0.16f);
+            text.setColor(Color.WHITE);
+            text.setAlpha(230);
+            drawEditText(c, title, l.region.centerX(), l.region.centerY(), r);
+
+            if (sel) {
+                float[] k = corners(l);
+                for (int j = 0; j < 4; j++) {
+                    fill.setColor(ACCENT);
+                    fill.setAlpha(255);
+                    c.drawCircle(k[j * 2], k[j * 2 + 1], handleRadius(), fill);
+                    stroke.setColor(Color.WHITE);
+                    stroke.setAlpha(255);
+                    c.drawCircle(k[j * 2], k[j * 2 + 1], handleRadius(), stroke);
+                }
+            }
+        }
+
+        for (int i = 0; i < lives.size(); i++) {
+            Live l = lives.get(i);
+            if (l.el.isFloating()) {
+                continue;
+            }
+            boolean sel = i == selected;
+            fill.setColor(sel ? ACCENT : Color.BLACK);
+            fill.setAlpha(sel ? 170 : 140);
+            c.drawCircle(l.cx, l.cy, l.r, fill);
+            stroke.setColor(sel ? ACCENT : Color.WHITE);
+            stroke.setAlpha(255);
+            c.drawCircle(l.cx, l.cy, l.r, stroke);
+            String title = l.isButton ? l.el.displayLabel() : (l.el.label != null && !l.el.label.isEmpty() ? l.el.label : typeTitle(l.el));
+            text.setColor(Color.WHITE);
+            text.setAlpha(255);
+            drawEditText(c, title, l.cx, l.cy, l.r);
+        }
+    }
+
+    private void drawEditText(Canvas c, String s, float x, float y, float r) {
+        if (s == null || s.isEmpty()) {
+            return;
+        }
+        float size = r * 0.6f;
+        text.setTextSize(size);
+        float w = text.measureText(s);
+        if (w > r * 1.7f) {
+            text.setTextSize(size * r * 1.7f / w);
+        }
+        Paint.FontMetrics fm = text.getFontMetrics();
+        c.drawText(s, x, y - (fm.ascent + fm.descent) / 2f, text);
+    }
+
     // ---------------- drawing ----------------
 
     private static final int ACCENT = Color.rgb(79, 195, 247);
@@ -635,6 +938,10 @@ public class FlexInputView extends View {
     @Override
     protected void onDraw(Canvas c) {
         if (profile == null) {
+            return;
+        }
+        if (editMode) {
+            drawEdit(c);
             return;
         }
         for (Live l : lives) {

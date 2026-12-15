@@ -14,4 +14,8 @@
     <string name="flex_disabled_toast">Гибкое управление выключено</string>
     <string name="flex_import_error">Не удалось загрузить профиль: %1$s</string>
     <string name="flex_exported">Профиль сохранён</string>
+    <string name="flex_edit">✎ Редактировать раскладку</string>
+    <string name="flex_new">＋ Новый пустой профиль</string>
+    <string name="flex_new_name">Новый профиль</string>
+    <string name="flex_finish_editing_first">Сначала сохрани или отмени правку раскладки (кнопки вверху экрана)</string>
 </resources>

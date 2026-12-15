@@ -108,6 +108,45 @@ public final class FlexProfileStore {
         return p;
     }
 
+    public boolean isPresetName(String name) {
+        for (FlexProfile p : presets()) {
+            if (p.name.equals(name)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Saves a profile made or changed in the editor. Presets are never overwritten: an edited
+     * preset is saved as a new profile "(мой)". {@code originalName} is the name of the user
+     * profile that was opened for editing (null for presets and new profiles); if the profile
+     * was renamed, the old file is removed.
+     */
+    public FlexProfile save(FlexProfile p, String originalName) throws IOException {
+        String name = p.name == null || p.name.trim().isEmpty() ? "Мой профиль" : p.name.trim();
+        if (isPresetName(name)) {
+            name = name + " (мой)";
+        }
+        // Don't silently overwrite another imported profile with the same name
+        String base = name;
+        int n = 2;
+        while (isUserProfile(name) && !name.equals(originalName)) {
+            name = base + " " + n++;
+        }
+        p.name = name;
+        if (!dir.exists() && !dir.mkdirs()) {
+            throw new IOException("Не удалось создать папку профилей");
+        }
+        try (FileOutputStream out = new FileOutputStream(fileFor(name))) {
+            out.write(p.toJson().getBytes(StandardCharsets.UTF_8));
+        }
+        if (originalName != null && !originalName.equals(name)) {
+            delete(originalName);
+        }
+        return p;
+    }
+
     private File fileFor(String name) {
         StringBuilder sb = new StringBuilder();
         for (char ch : name.toCharArray()) {

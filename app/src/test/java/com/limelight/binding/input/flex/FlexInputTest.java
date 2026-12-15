@@ -232,4 +232,96 @@ public class FlexInputTest {
         assertEquals("+1", rec.mouse.get(0));
         assertEquals("-1", rec.mouse.get(1));
     }
+
+    @Test
+    public void editModeDragsButtonAndTapOpensSettings() {
+        Rec rec = new Rec();
+        FlexProfile p = preset("Геймпад").copy();
+        FlexInputView v = view(rec, p);
+        final int[] tapped = {-1};
+        final int[] moved = {0};
+        v.setEditMode(true, new FlexInputView.EditListener() {
+            @Override
+            public void onElementTapped(int index) {
+                tapped[0] = index;
+            }
+
+            @Override
+            public void onLayoutChanged() {
+                moved[0]++;
+            }
+        });
+        int a = -1;
+        for (int i = 0; i < p.elements.size(); i++) {
+            if ("pad:A".equals(p.elements.get(i).bind)) a = i;
+        }
+        FlexProfile.Element el = p.elements.get(a);
+        float ax = el.x * W, ay = el.y * H;
+        // tap: settings, nothing sent to the PC
+        touch(v, MotionEvent.ACTION_DOWN, ax, ay);
+        touch(v, MotionEvent.ACTION_UP, ax, ay);
+        assertEquals(a, tapped[0]);
+        assertEquals(0, rec.buttons);
+        // drag 240 px left: x changes by 0.1
+        touch(v, MotionEvent.ACTION_DOWN, ax, ay);
+        touch(v, MotionEvent.ACTION_MOVE, ax - 240, ay);
+        touch(v, MotionEvent.ACTION_UP, ax - 240, ay);
+        assertEquals(1, moved[0]);
+        assertEquals(0.76f, el.x, 0.002f);
+        assertEquals(0, rec.buttons);
+    }
+
+    @Test
+    public void editModeResizesZoneByCorner() {
+        Rec rec = new Rec();
+        FlexProfile p = preset("Шутер").copy();
+        FlexInputView v = view(rec, p);
+        v.setEditMode(true, null);
+        FlexProfile.Element stick = p.elements.get(0);   // region [0, 0.18, 0.45, 1]
+        v.setSelected(0);
+        float rx = stick.region[2] * W, ty = stick.region[1] * H;
+        touch(v, MotionEvent.ACTION_DOWN, rx, ty);           // top-right handle
+        touch(v, MotionEvent.ACTION_MOVE, rx + 120, ty + 108);
+        touch(v, MotionEvent.ACTION_UP, rx + 120, ty + 108);
+        assertEquals(0.5f, stick.region[2], 0.002f);
+        assertEquals(0.28f, stick.region[1], 0.002f);
+        assertEquals(0f, stick.region[0], 0.0001f);
+    }
+
+    @Test
+    public void copyIsIndependent() {
+        FlexProfile p = preset("Шутер");
+        FlexProfile c = p.copy();
+        c.elements.get(2).bind = "Q";
+        c.elements.get(0).region[0] = 0.3f;
+        assertEquals("mouse:LEFT", p.elements.get(2).bind);
+        assertEquals(0f, p.elements.get(0).region[0], 0f);
+    }
+
+    @Test
+    public void savingPresetMakesOwnProfileAndRenameReplacesFile() throws Exception {
+        Context ctx = ApplicationProvider.getApplicationContext();
+        FlexProfileStore store = new FlexProfileStore(ctx);
+        FlexProfile edited = preset("Гонки").copy();
+        FlexProfile saved = store.save(edited, null);
+        assertEquals("Гонки (мой)", saved.name);
+        assertTrue(store.isUserProfile("Гонки (мой)"));
+
+        saved.name = "Гонки руль";
+        store.save(saved, "Гонки (мой)");
+        assertTrue(store.isUserProfile("Гонки руль"));
+        assertFalse(store.isUserProfile("Гонки (мой)"));
+
+        FlexProfile again = preset("Гонки").copy();
+        again.name = "Гонки руль";
+        assertEquals("Гонки руль 2", store.save(again, null).name);
+        assertEquals(2, store.userProfiles().size());
+    }
+
+    @Test
+    public void newElementsCompile() {
+        for (String k : new String[]{"button", "stick_keys", "stick_pad", "stick_fixed", "dpad", "mouse", "camera", "scroll"}) {
+            FlexProfile.newElement(k).compile(0);
+        }
+    }
 }

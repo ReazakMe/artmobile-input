@@ -113,6 +113,41 @@ public final class FlexProfile {
         }
     }
 
+    /** Independent deep copy (used by the editor, so "Cancel" restores the original). */
+    public FlexProfile copy() {
+        try {
+            return fromJson(toJson()).compile();
+        } catch (JSONException e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    /** New elements for the editor, placed in the middle of the screen. */
+    static Element newElement(String kind) {
+        switch (kind) {
+            case "stick_keys":
+                return wasd(floatingStick(0.30f, 0.30f, 0.70f, 0.90f, "keys", "Движение"));
+            case "stick_pad":
+                return floatingStick(0.30f, 0.30f, 0.70f, 0.90f, "pad_left", "Стик");
+            case "stick_fixed": {
+                Element e = wasd(new Element());
+                e.type = "stick";
+                e.size = 0.28f;
+                return e;
+            }
+            case "dpad":
+                return dpad(0.5f, 0.5f, 0.26f, "UP", "DOWN", "LEFT", "RIGHT", true);
+            case "mouse":
+                return trackpad(0.30f, 0.20f, 0.70f, 0.80f, "mouse", 1.4f, "", "Мышь");
+            case "camera":
+                return trackpad(0.30f, 0.20f, 0.70f, 0.80f, "pad_right", 1f, "", "Камера");
+            case "scroll":
+                return trackpad(0.90f, 0.20f, 0.97f, 0.80f, "scroll", 1f, "", "");
+            default:
+                return button(0.5f, 0.5f, 0.14f, "", "SPACE");
+        }
+    }
+
     /** Parses all bindings; throws IllegalArgumentException with a readable message. */
     public FlexProfile compile() {
         for (int i = 0; i < elements.size(); i++) {
