@@ -638,4 +638,122 @@ public class FlexInputTest {
         t2.show();
         assertTrue((t2.field().getInputType() & android.text.InputType.TYPE_TEXT_FLAG_AUTO_CORRECT) != 0);
     }
+
+    private FlexProfile single(FlexProfile.Element e) {
+        FlexProfile p = new FlexProfile();
+        p.name = "test";
+        p.elements.add(e);
+        return p.compile();
+    }
+
+    @Test
+    public void radialHoldSlideRelease() {
+        Rec rec = new Rec();
+        FlexInputView v = view(rec, single(FlexProfile.newElement("radial")));   // items 1..4 at (0.5, 0.5)
+        touch(v, MotionEvent.ACTION_DOWN, 1200, 540);
+        assertTrue(rec.keys.isEmpty());
+        touch(v, MotionEvent.ACTION_MOVE, 1200, 290);                     // slide up: item 1
+        touch(v, MotionEvent.ACTION_UP, 1200, 290);
+        assertEquals("+31/0", rec.keys.get(0));
+        idle(100);
+        assertEquals("-31/0", rec.keys.get(1));
+        // the menu is closed: touching where an item was does nothing
+        touch(v, MotionEvent.ACTION_DOWN, 1413, 540);
+        touch(v, MotionEvent.ACTION_UP, 1413, 540);
+        assertEquals(2, rec.keys.size());
+    }
+
+    @Test
+    public void radialTapOpensThenTapChooses() {
+        Rec rec = new Rec();
+        FlexInputView v = view(rec, single(FlexProfile.newElement("radial")));
+        touch(v, MotionEvent.ACTION_DOWN, 1200, 540);
+        touch(v, MotionEvent.ACTION_UP, 1200, 540);                       // tap: menu stays open
+        assertTrue(rec.keys.isEmpty());
+        touch(v, MotionEvent.ACTION_DOWN, 1413, 540);                     // right: item 2
+        touch(v, MotionEvent.ACTION_UP, 1413, 540);
+        assertEquals("+32/0", rec.keys.get(0));
+    }
+
+    @Test
+    public void radialCentreCloses() {
+        Rec rec = new Rec();
+        FlexInputView v = view(rec, single(FlexProfile.newElement("radial")));
+        touch(v, MotionEvent.ACTION_DOWN, 1200, 540);
+        touch(v, MotionEvent.ACTION_UP, 1200, 540);
+        touch(v, MotionEvent.ACTION_DOWN, 1200, 540);                     // centre: close
+        touch(v, MotionEvent.ACTION_UP, 1200, 540);
+        assertTrue(rec.keys.isEmpty());
+        touch(v, MotionEvent.ACTION_DOWN, 1200, 540);                     // opens again
+        touch(v, MotionEvent.ACTION_MOVE, 1200, 800);                     // down: item 3
+        touch(v, MotionEvent.ACTION_UP, 1200, 800);
+        assertEquals("+33/0", rec.keys.get(0));
+    }
+
+    @Test
+    public void fireButtonAlsoAims() {
+        Rec rec = new Rec();
+        FlexInputView v = view(rec, single(FlexProfile.newElement("fire_aim")));   // (0.85, 0.55)
+        float x = 0.85f * W, y = 0.55f * H;
+        touch(v, MotionEvent.ACTION_DOWN, x, y);
+        assertEquals("+1", rec.mouse.get(0));                             // firing
+        touch(v, MotionEvent.ACTION_MOVE, x + 100, y);                    // and aiming
+        assertTrue("dx=" + rec.mdx, Math.abs(rec.mdx - 140) <= 1);
+        assertEquals(1, rec.mouse.size());                                // still firing
+        touch(v, MotionEvent.ACTION_UP, x + 100, y);
+        assertEquals("-1", rec.mouse.get(1));
+    }
+
+    @Test
+    public void buttonCanDriveAStick() {
+        Rec rec = new Rec();
+        FlexProfile.Element e = FlexProfile.newElement("button");
+        e.bind = "pad:RT";
+        e.drag = "pad_right";
+        FlexInputView v = view(rec, single(e));
+        touch(v, MotionEvent.ACTION_DOWN, 1200, 540);
+        assertEquals((byte) 0xFF, rec.rt);
+        touch(v, MotionEvent.ACTION_MOVE, 1200, 340);                     // up, past the radius
+        assertTrue("ry=" + rec.ry, rec.ry > 30000);
+        touch(v, MotionEvent.ACTION_UP, 1200, 340);
+        assertEquals(0, rec.ry);
+        assertEquals(0, rec.rt);
+    }
+
+    @Test
+    public void buttonCanDriveWasd() {
+        Rec rec = new Rec();
+        FlexProfile.Element e = FlexProfile.newElement("button");
+        e.bind = "LSHIFT";
+        e.drag = "keys";
+        e.up = "W";
+        e.down = "S";
+        e.left = "A";
+        e.right = "D";
+        FlexInputView v = view(rec, single(e));
+        touch(v, MotionEvent.ACTION_DOWN, 1200, 540);
+        touch(v, MotionEvent.ACTION_MOVE, 1350, 540);                     // right
+        assertTrue(rec.keys.contains("+a0/0"));                           // shift held
+        assertTrue(rec.keys.toString(), rec.keys.contains("+44/1"));      // D with shift
+        touch(v, MotionEvent.ACTION_UP, 1350, 540);
+        assertTrue(rec.keys.contains("-44/1"));
+        assertTrue(rec.keys.contains("-a0/0"));
+    }
+
+    @Test
+    public void radialAndDragSurviveJson() throws Exception {
+        FlexProfile p = new FlexProfile();
+        FlexProfile.Element r = FlexProfile.newElement("radial");
+        r.items.get(1).mode = "toggle";
+        r.stayOpen = true;
+        p.elements.add(r);
+        p.elements.add(FlexProfile.newElement("fire_aim"));
+        p.compile();
+        FlexProfile q = FlexProfile.fromJson(p.toJson()).compile();
+        assertEquals(4, q.elements.get(0).items.size());
+        assertEquals("toggle", q.elements.get(0).items.get(1).mode);
+        assertEquals("2", q.elements.get(0).items.get(1).bind);
+        assertTrue(q.elements.get(0).stayOpen);
+        assertEquals("mouse", q.elements.get(1).drag);
+    }
 }

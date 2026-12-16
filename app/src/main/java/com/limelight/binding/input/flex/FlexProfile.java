@@ -70,6 +70,17 @@ public final class FlexProfile {
         public float turboRate = 10f;
         public String tap = "";
 
+        // button: what moving the finger does while the button is held
+        // "" (nothing), "mouse", "pad_left" / "pad_right" (joystick from the touch point),
+        // "pad_right_swipe" (camera: stick follows finger speed), "keys" (up/down/left/right)
+        public String drag = "";
+        public float dragSensitivity = 1.4f;
+
+        // radial menu
+        public final List<RadialItem> items = new ArrayList<>();
+        public float menuRadius = 0.30f;
+        public boolean stayOpen = false;
+
         // Parsed bindings, filled by compile()
         FlexBinding bUp = FlexBinding.NONE, bDown = FlexBinding.NONE,
                 bLeft = FlexBinding.NONE, bRight = FlexBinding.NONE,
@@ -88,6 +99,14 @@ public final class FlexProfile {
                 bOuter = FlexBinding.parse(outer);
                 bBind = FlexBinding.parse(bind);
                 bTap = FlexBinding.parse(tap);
+                for (int i = 0; i < items.size(); i++) {
+                    RadialItem it = items.get(i);
+                    try {
+                        it.bBind = FlexBinding.parse(it.bind);
+                    } catch (IllegalArgumentException e) {
+                        throw new IllegalArgumentException("пункт " + (i + 1) + ": " + e.getMessage());
+                    }
+                }
             } catch (IllegalArgumentException e) {
                 throw new IllegalArgumentException("Элемент " + (index + 1) + " (" + type + "): " + e.getMessage());
             }
@@ -96,6 +115,7 @@ public final class FlexProfile {
                 case "dpad":
                 case "button":
                 case "trackpad":
+                case "radial":
                     break;
                 default:
                     throw new IllegalArgumentException("Элемент " + (index + 1) + ": неизвестный тип \"" + type + "\"");
@@ -103,6 +123,35 @@ public final class FlexProfile {
             if (type.equals("trackpad") && region == null) {
                 throw new IllegalArgumentException("Элемент " + (index + 1) + ": у trackpad должна быть region");
             }
+        }
+
+        String displayLabel() {
+            if (label != null && !label.isEmpty()) {
+                return label;
+            }
+            if (type.equals("radial")) {
+                return "Меню";
+            }
+            return bBind.shortLabel();
+        }
+    }
+
+    /** One choice of a radial menu. */
+    public static final class RadialItem {
+        public String label = "";
+        public String bind = "";
+        /** "click" (press and release) or "toggle" (pressed until chosen again). */
+        public String mode = "click";
+
+        FlexBinding bBind = FlexBinding.NONE;
+        boolean toggled;
+
+        public RadialItem() {
+        }
+
+        public RadialItem(String label, String bind) {
+            this.label = label;
+            this.bind = bind;
         }
 
         String displayLabel() {
@@ -143,6 +192,22 @@ public final class FlexProfile {
                 return trackpad(0.30f, 0.20f, 0.70f, 0.80f, "pad_right", 1f, "", "Камера");
             case "scroll":
                 return trackpad(0.90f, 0.20f, 0.97f, 0.80f, "scroll", 1f, "", "");
+            case "radial": {
+                Element e = new Element();
+                e.type = "radial";
+                e.size = 0.14f;
+                e.label = "Меню";
+                e.items.add(new RadialItem("1", "1"));
+                e.items.add(new RadialItem("2", "2"));
+                e.items.add(new RadialItem("3", "3"));
+                e.items.add(new RadialItem("4", "4"));
+                return e;
+            }
+            case "fire_aim": {
+                Element e = button(0.85f, 0.55f, 0.20f, "Огонь", "mouse:LEFT");
+                e.drag = "mouse";
+                return e;
+            }
             default:
                 return button(0.5f, 0.5f, 0.14f, "", "SPACE");
         }
@@ -202,6 +267,19 @@ public final class FlexProfile {
                 el.mode = e.optString("mode", el.mode).toLowerCase(Locale.ROOT);
                 el.turboRate = (float) e.optDouble("turboRate", el.turboRate);
                 el.tap = e.optString("tap", el.tap);
+                el.drag = e.optString("drag", el.drag).toLowerCase(Locale.ROOT);
+                el.dragSensitivity = (float) e.optDouble("dragSensitivity", el.dragSensitivity);
+                el.menuRadius = (float) e.optDouble("menuRadius", el.menuRadius);
+                el.stayOpen = e.optBoolean("stayOpen", el.stayOpen);
+                JSONArray its = e.optJSONArray("items");
+                if (its != null) {
+                    for (int k = 0; k < its.length(); k++) {
+                        JSONObject io = its.getJSONObject(k);
+                        RadialItem it = new RadialItem(io.optString("label", ""), io.optString("bind", ""));
+                        it.mode = io.optString("mode", "click").toLowerCase(Locale.ROOT);
+                        el.items.add(it);
+                    }
+                }
                 p.elements.add(el);
             }
         }
@@ -240,7 +318,41 @@ public final class FlexProfile {
                         e.put("bind", el.bind);
                         e.put("mode", el.mode);
                         if (el.mode.equals("turbo")) e.put("turboRate", (double) el.turboRate);
+                        if (!el.drag.isEmpty()) {
+                            e.put("drag", el.drag);
+                            switch (el.drag) {
+                                case "mouse":
+                                case "pad_right_swipe":
+                                    e.put("dragSensitivity", (double) el.dragSensitivity);
+                                    break;
+                                case "keys":
+                                    e.put("up", el.up);
+                                    e.put("down", el.down);
+                                    e.put("left", el.left);
+                                    e.put("right", el.right);
+                                    e.put("diagonals", el.diagonals);
+                                    // fall through
+                                default:
+                                    e.put("radius", (double) el.radius);
+                                    e.put("deadzone", (double) el.deadzone);
+                                    break;
+                            }
+                        }
                         break;
+                    case "radial": {
+                        e.put("menuRadius", (double) el.menuRadius);
+                        e.put("stayOpen", el.stayOpen);
+                        JSONArray its = new JSONArray();
+                        for (RadialItem it : el.items) {
+                            JSONObject io = new JSONObject();
+                            io.put("label", it.label);
+                            io.put("bind", it.bind);
+                            io.put("mode", it.mode);
+                            its.put(io);
+                        }
+                        e.put("items", its);
+                        break;
+                    }
                     case "trackpad":
                         e.put("output", el.output);
                         e.put("sensitivity", (double) el.sensitivity);

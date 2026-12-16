@@ -49,7 +49,7 @@ public class FlexInputView extends View {
     /** Runtime state of one profile element. */
     private final class Live {
         final FlexProfile.Element el;
-        final boolean isButton, isStick, isDpad, isTrackpad;
+        final boolean isButton, isStick, isDpad, isTrackpad, isRadial;
 
         float cx, cy, r;           // fixed geometry in px
         final RectF region = new RectF();
@@ -69,15 +69,25 @@ public class FlexInputView extends View {
         float accX, accY;          // trackpad -> stick: finger travel since last tick
         float padX, padY;
 
+        // radial menu
+        boolean menuOpen;
+        float menuX, menuY;
+        int hovered = -1;
+        Ptr menuPtr;               // finger holding the menu open; null = open until a tap
+
         Live(FlexProfile.Element el) {
             this.el = el;
             isButton = el.type.equals("button");
             isStick = el.type.equals("stick");
             isDpad = el.type.equals("dpad");
             isTrackpad = el.type.equals("trackpad");
+            isRadial = el.type.equals("radial");
         }
 
         boolean pressedLook() {
+            if (isRadial) {
+                return menuOpen;
+            }
             if (isButton) {
                 return el.mode.equals("toggle") ? toggled : pressCount > 0;
             }
@@ -85,7 +95,8 @@ public class FlexInputView extends View {
         }
     }
 
-    private static final int KIND_ELEMENT = 0, KIND_MENU = 1, KIND_KEYBOARD = 2, KIND_MOUSE = 3, KIND_SCROLL = 4;
+    private static final int KIND_ELEMENT = 0, KIND_MENU = 1, KIND_KEYBOARD = 2, KIND_MOUSE = 3, KIND_SCROLL = 4,
+            KIND_RADIAL_TAP = 5;
 
     private static final class Ptr {
         int id;
@@ -259,7 +270,7 @@ public class FlexInputView extends View {
         float hs = profile != null ? Math.max(1f, profile.hitScale) : 1f;
         for (int i = lives.size() - 1; i >= 0; i--) {
             Live l = lives.get(i);
-            if (l.isButton) {
+            if (l.isButton || l.isRadial) {
                 if (dist(x, y, l.cx, l.cy) <= l.r * hs) {
                     return l;
                 }
@@ -359,6 +370,21 @@ public class FlexInputView extends View {
             invalidate();
             return;
         }
+        Live waiting = waitingRadial();
+        if (waiting != null) {
+            Ptr p = new Ptr();
+            p.id = id;
+            p.kind = KIND_RADIAL_TAP;
+            p.live = waiting;
+            p.lastX = x;
+            p.lastY = y;
+            p.downTime = time;
+            pointers.put(id, p);
+            int idx = radialIndex(waiting, x, y, true);
+            waiting.hovered = idx >= 0 ? idx : -1;
+            invalidate();
+            return;
+        }
         Live l = hitTest(x, y);
         if (l == null) {
             if (mousePtr != null) {
@@ -382,7 +408,19 @@ public class FlexInputView extends View {
         p.downTime = time;
         pointers.put(id, p);
 
-        if (l.isButton) {
+        if (l.isRadial) {
+            openRadial(l, p);
+        } else if (l.isButton) {
+            if (!l.el.drag.isEmpty() && l.owner == null) {
+                // this finger also steers: mouse, stick or keys while the button is held
+                l.owner = p;
+                l.baseX = x;
+                l.baseY = y;
+                l.accX = l.accY = l.padX = l.padY = 0;
+                if (l.el.drag.equals("pad_right_swipe")) {
+                    startTicking();
+                }
+            }
             pressButton(l);
         } else if (l.isStick || l.isDpad) {
             l.owner = p;
@@ -416,6 +454,9 @@ public class FlexInputView extends View {
         if (p.kind != KIND_ELEMENT) {
             if (p.kind == KIND_MOUSE) {
                 mouseMove(p, x, y, dx, dy);
+            } else if (p.kind == KIND_RADIAL_TAP) {
+                int idx = radialIndex(p.live, x, y, true);
+                setHovered(p.live, idx >= 0 ? idx : -1);
             } else if (p.kind == KIND_SCROLL) {
                 if (p.moving || p.travel > MOUSE_SLOP_DP * density / 2f) {
                     p.moving = true;
@@ -428,7 +469,15 @@ public class FlexInputView extends View {
         }
         Live l = p.live;
 
-        if (l.isButton) {
+        if (l.isRadial) {
+            if (l.menuPtr == p) {
+                setHovered(l, radialIndex(l, x, y, false));
+            }
+        } else if (l.isButton && !l.el.drag.isEmpty()) {
+            if (l.owner == p) {
+                buttonDrag(l, x, y, dx, dy);
+            }
+        } else if (l.isButton) {
             boolean slides = profile.slideBetweenButtons && !l.el.mode.equals("toggle");
             if (slides && dist(x, y, l.cx, l.cy) > l.r * Math.max(1f, profile.hitScale)) {
                 Live other = hitButton(x, y, l);
@@ -473,7 +522,12 @@ public class FlexInputView extends View {
             return;
         }
         Live l = p.live;
-        if (l.isButton) {
+        if (l.isRadial) {
+            radialUp(l, p, time);
+        } else if (l.isButton) {
+            if (l.owner == p) {
+                endButtonDrag(l);
+            }
             releaseButton(l);
         } else if (l.isStick || l.isDpad) {
             if (l.owner == p) {
@@ -631,6 +685,22 @@ public class FlexInputView extends View {
                     mousePtr = null;
                 }
                 break;
+            case KIND_RADIAL_TAP: {
+                Live l = p.live;
+                int idx = radialIndex(l, p.lastX, p.lastY, true);
+                if (idx >= 0) {
+                    activateItem(l, idx);
+                    if (!l.el.stayOpen) {
+                        closeRadial(l);
+                    } else {
+                        l.hovered = -1;
+                    }
+                } else {
+                    // the centre or outside of the menu: close it
+                    closeRadial(l);
+                }
+                break;
+            }
             case KIND_SCROLL:
                 // a quick tap with the second finger = right click
                 if (!p.moving && time - p.downTime <= MOUSE_TAP_MS && p.travel <= MOUSE_SLOP_DP * density
@@ -648,6 +718,224 @@ public class FlexInputView extends View {
                 break;
         }
     }
+
+    // ---------------- radial menus ----------------
+    //
+    // Hold the menu button, slide towards a choice, lift: the choice fires.
+    // Or tap the button: the menu stays open; tap a choice (tap the centre or outside to close).
+
+    private Live waitingRadial() {
+        for (Live l : lives) {
+            if (l.isRadial && l.menuOpen && l.menuPtr == null) {
+                return l;
+            }
+        }
+        return null;
+    }
+
+    private float menuRadiusPx(Live l) {
+        return Math.max(60f * density, l.el.menuRadius * getHeight());
+    }
+
+    private void openRadial(Live l, Ptr p) {
+        float R = menuRadiusPx(l) * 1.1f;
+        l.menuX = Math.max(R, Math.min(getWidth() - R, l.cx));
+        l.menuY = Math.max(R, Math.min(getHeight() - R, l.cy));
+        l.menuOpen = true;
+        l.menuPtr = p;
+        l.hovered = -1;
+        haptic();
+    }
+
+    private void closeRadial(Live l) {
+        l.menuOpen = false;
+        l.menuPtr = null;
+        l.hovered = -1;
+    }
+
+    /**
+     * Which choice a point points at: index, -1 for the centre, -2 outside the menu.
+     * With {@code strict} false (a finger sliding from the button) only the direction counts.
+     */
+    private int radialIndex(Live l, float x, float y, boolean strict) {
+        int n = l.el.items.size();
+        if (n == 0) {
+            return -1;
+        }
+        float R = menuRadiusPx(l);
+        float dx = x - l.menuX, dy = y - l.menuY;
+        float d = (float) Math.hypot(dx, dy);
+        if (d < R * 0.28f) {
+            return -1;
+        }
+        if (strict && d > R * 1.25f) {
+            return -2;
+        }
+        double angle = Math.atan2(dx, -dy);   // 0 = up, clockwise
+        if (angle < 0) {
+            angle += Math.PI * 2;
+        }
+        double step = Math.PI * 2 / n;
+        return (int) Math.floor((angle + step / 2) / step) % n;
+    }
+
+    private void setHovered(Live l, int idx) {
+        int h = idx >= 0 ? idx : -1;
+        if (h != l.hovered) {
+            l.hovered = h;
+            if (h >= 0) {
+                haptic();
+            }
+            invalidate();
+        }
+    }
+
+    private void activateItem(Live l, int idx) {
+        if (idx < 0 || idx >= l.el.items.size()) {
+            return;
+        }
+        FlexProfile.RadialItem it = l.el.items.get(idx);
+        if ("toggle".equals(it.mode)) {
+            it.toggled = !it.toggled;
+            if (it.toggled) {
+                engine.press(it.bBind);
+            } else {
+                engine.release(it.bBind);
+            }
+        } else {
+            engine.click(it.bBind);
+        }
+        haptic();
+    }
+
+    private void radialUp(Live l, Ptr p, long time) {
+        if (l.menuPtr != p) {
+            return;
+        }
+        if (l.hovered >= 0) {
+            activateItem(l, l.hovered);
+            if (l.el.stayOpen) {
+                l.menuPtr = null;   // keep it open for more taps
+                l.hovered = -1;
+            } else {
+                closeRadial(l);
+            }
+        } else if (p.travel <= MOUSE_SLOP_DP * density) {
+            // a tap on the button: keep the menu open and wait for a tap on a choice
+            l.menuPtr = null;
+        } else {
+            closeRadial(l);
+        }
+    }
+
+    // ---------------- buttons that also steer ----------------
+
+    private void buttonDrag(Live l, float x, float y, float dx, float dy) {
+        FlexProfile.Element e = l.el;
+        switch (e.drag) {
+            case "mouse":
+                engine.moveMouse(dx * e.dragSensitivity, dy * e.dragSensitivity);
+                return;
+            case "pad_right_swipe":
+                l.accX += dx;
+                l.accY += dy;
+                return;
+            default:
+                break;
+        }
+        // a joystick around the point where the finger came down
+        float R = Math.max(8f * density, e.radius * getHeight());
+        float vx = x - l.baseX, vy = y - l.baseY;
+        float d = (float) Math.hypot(vx, vy);
+        if (d > R) {
+            vx = vx * R / d;
+            vy = vy * R / d;
+            d = R;
+        }
+        float mag = d / R;
+        float ux = d > 0 ? vx / d : 0, uy = d > 0 ? vy / d : 0;
+        float dz = Math.max(0f, Math.min(0.95f, e.deadzone));
+        if (e.drag.equals("keys")) {
+            int mask = 0;
+            if (mag >= dz) {
+                if (e.diagonals) {
+                    if (ux > DIAG) mask |= DIR_RIGHT;
+                    if (ux < -DIAG) mask |= DIR_LEFT;
+                    if (uy > DIAG) mask |= DIR_DOWN;
+                    if (uy < -DIAG) mask |= DIR_UP;
+                } else if (Math.abs(ux) >= Math.abs(uy)) {
+                    mask = ux > 0 ? DIR_RIGHT : DIR_LEFT;
+                } else {
+                    mask = uy > 0 ? DIR_DOWN : DIR_UP;
+                }
+            }
+            setDirs(l, mask);
+        } else {
+            float m = mag < dz ? 0f : (mag - dz) / (1f - dz);
+            engine.setStick(padSide(e.drag), l, ux * m, uy * m);
+        }
+    }
+
+    private void endButtonDrag(Live l) {
+        setDirs(l, 0);
+        if (l.el.drag.startsWith("pad")) {
+            int side = l.el.drag.equals("pad_left") ? FlexEngine.STICK_LEFT : FlexEngine.STICK_RIGHT;
+            engine.setStick(side, l, 0, 0);
+        }
+        l.accX = l.accY = l.padX = l.padY = 0;
+        l.owner = null;
+    }
+
+    private void drawRadialMenu(Canvas c, Live l) {
+        float R = menuRadiusPx(l);
+        fill.setColor(Color.BLACK);
+        fill.setAlpha(170);
+        c.drawCircle(l.menuX, l.menuY, R * 1.08f, fill);
+        stroke.setColor(Color.WHITE);
+        stroke.setAlpha(120);
+        c.drawCircle(l.menuX, l.menuY, R * 1.08f, stroke);
+
+        int n = l.el.items.size();
+        float ring = R * 0.66f;
+        float br = n > 0 ? Math.min(R * 0.3f, (float) (Math.PI * ring / n) * 0.85f) : R * 0.3f;
+        for (int i = 0; i < n; i++) {
+            FlexProfile.RadialItem it = l.el.items.get(i);
+            double a = Math.PI * 2 * i / n;
+            float ix = l.menuX + (float) Math.sin(a) * ring;
+            float iy = l.menuY - (float) Math.cos(a) * ring;
+            boolean hot = i == l.hovered;
+            fill.setColor(hot ? ACCENT : Color.rgb(38, 56, 78));
+            fill.setAlpha(hot ? 240 : 220);
+            c.drawCircle(ix, iy, br, fill);
+            stroke.setColor(it.toggled ? ACCENT : Color.WHITE);
+            stroke.setAlpha(230);
+            c.drawCircle(ix, iy, br, stroke);
+            text.setColor(Color.WHITE);
+            text.setAlpha(255);
+            drawEditText(c, it.displayLabel(), ix, iy, br);
+        }
+        // centre: close
+        fill.setColor(Color.rgb(60, 66, 76));
+        fill.setAlpha(230);
+        c.drawCircle(l.menuX, l.menuY, R * 0.24f, fill);
+        text.setColor(Color.WHITE);
+        text.setAlpha(255);
+        drawEditText(c, "✕", l.menuX, l.menuY, R * 0.24f);
+    }
+
+    private void drawRadialButton(Canvas c, Live l) {
+        drawCircle(c, l.cx, l.cy, l.r, l.menuOpen);
+        // little dots around: "this opens a menu"
+        fill.setColor(Color.WHITE);
+        fill.setAlpha(alpha(1.6f));
+        for (int i = 0; i < 8; i++) {
+            double a = Math.PI * 2 * i / 8;
+            c.drawCircle(l.cx + (float) Math.sin(a) * l.r * 0.8f, l.cy - (float) Math.cos(a) * l.r * 0.8f,
+                    Math.max(1.5f * density, l.r * 0.05f), fill);
+        }
+        drawLabel(c, l.el.displayLabel(), l.cx, l.cy, l.r * 0.85f, 2f);
+    }
+
 
     // ---------------- buttons ----------------
 
@@ -860,9 +1148,12 @@ public class FlexInputView extends View {
                     float speed = 1.5f * l.el.sensitivity * dt;
                     engine.moveMouse(l.mouseVx * speed, l.mouseVy * speed);
                     needMore = true;
-                } else if (l.isTrackpad && l.el.output.startsWith("pad")) {
+                } else if ((l.isTrackpad && l.el.output.startsWith("pad"))
+                        || (l.isButton && l.el.drag.equals("pad_right_swipe"))) {
                     // finger speed (dp per ms) -> stick deflection
-                    float k = 2f * l.el.sensitivity / (density * dt);
+                    float sens = l.isButton ? l.el.dragSensitivity : l.el.sensitivity;
+                    int side = l.isButton ? FlexEngine.STICK_RIGHT : padSide(l.el.output);
+                    float k = 2f * sens / (density * dt);
                     float tx = clamp1(l.accX * k);
                     float ty = clamp1(l.accY * k);
                     l.accX = l.accY = 0;
@@ -870,7 +1161,7 @@ public class FlexInputView extends View {
                     l.padY = l.padY * 0.5f + ty * 0.5f;
                     if (Math.abs(l.padX) < 0.02f) l.padX = 0;
                     if (Math.abs(l.padY) < 0.02f) l.padY = 0;
-                    engine.setStick(padSide(l.el.output), l, l.padX, l.padY);
+                    engine.setStick(side, l, l.padX, l.padY);
                     needMore = true;
                 }
             }
@@ -920,6 +1211,12 @@ public class FlexInputView extends View {
             l.outerHeld = false;
             l.mouseVx = l.mouseVy = 0;
             l.accX = l.accY = l.padX = l.padY = 0;
+            l.menuOpen = false;
+            l.menuPtr = null;
+            l.hovered = -1;
+            for (FlexProfile.RadialItem it : l.el.items) {
+                it.toggled = false;
+            }
         }
         pointers.clear();
         if (longPress != null) {
@@ -1162,6 +1459,8 @@ public class FlexInputView extends View {
                 return "Стик";
             case "dpad":
                 return "Крестовина";
+            case "radial":
+                return "Меню";
             case "trackpad":
                 switch (el.output) {
                     case "scroll":
@@ -1273,7 +1572,9 @@ public class FlexInputView extends View {
             return;
         }
         for (Live l : lives) {
-            if (l.isButton) {
+            if (l.isRadial) {
+                drawRadialButton(c, l);
+            } else if (l.isButton) {
                 drawButton(c, l);
             } else if (l.isStick) {
                 drawStick(c, l);
@@ -1281,6 +1582,11 @@ public class FlexInputView extends View {
                 drawDpad(c, l);
             } else if (l.isTrackpad) {
                 drawHint(c, l);
+            }
+        }
+        for (Live l : lives) {
+            if (l.isRadial && l.menuOpen) {
+                drawRadialMenu(c, l);
             }
         }
     }

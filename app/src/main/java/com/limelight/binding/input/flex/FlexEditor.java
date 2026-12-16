@@ -178,9 +178,11 @@ public final class FlexEditor implements FlexInputView.EditListener {
     // ---------------- add ----------------
 
     private void showAddMenu() {
-        final String[] kinds = {"button", "stick_keys", "stick_pad", "stick_fixed", "dpad", "mouse", "camera", "scroll"};
+        final String[] kinds = {"button", "radial", "fire_aim", "stick_keys", "stick_pad", "stick_fixed", "dpad", "mouse", "camera", "scroll"};
         final String[] titles = {
                 "Кнопка",
+                "Радиальное меню (много кнопок в одной)",
+                "Кнопка + прицел (огонь и мышь одним пальцем)",
                 "Плавающий стик на клавишах (WASD)",
                 "Плавающий стик геймпада",
                 "Стик на месте",
@@ -278,6 +280,9 @@ public final class FlexEditor implements FlexInputView.EditListener {
             case "button":
                 buttonForm(f, el, index, reopen);
                 break;
+            case "radial":
+                radialForm(f, el, index, reopen);
+                break;
             case "trackpad":
                 trackpadForm(f, el, index);
                 break;
@@ -289,6 +294,7 @@ public final class FlexEditor implements FlexInputView.EditListener {
         String title;
         switch (el.type) {
             case "button": title = "Кнопка"; break;
+            case "radial": title = "Радиальное меню"; break;
             case "stick": title = "Стик"; break;
             case "dpad": title = "Крестовина"; break;
             default: title = "Зона касания"; break;
@@ -322,6 +328,135 @@ public final class FlexEditor implements FlexInputView.EditListener {
             el.size = v;
             refresh(index);
         });
+
+        f.choice("Пока держишь, движение пальца управляет", DRAGS, DRAG_TITLES, el.drag, v -> {
+            el.drag = v;
+            refresh(index);
+            reopen.run();
+        });
+        switch (el.drag) {
+            case "mouse":
+            case "pad_right_swipe":
+                f.slider("Чувствительность", 0.2f, 5f, 0.1f, el.dragSensitivity, false, v -> {
+                    el.dragSensitivity = v;
+                    refresh(index);
+                });
+                break;
+            case "keys":
+                f.binding("Вверх", el.up, v -> {
+                    el.up = v;
+                    refresh(index);
+                });
+                f.binding("Вниз", el.down, v -> {
+                    el.down = v;
+                    refresh(index);
+                });
+                f.binding("Влево", el.left, v -> {
+                    el.left = v;
+                    refresh(index);
+                });
+                f.binding("Вправо", el.right, v -> {
+                    el.right = v;
+                    refresh(index);
+                });
+                f.toggle("Диагонали", el.diagonals, v -> {
+                    el.diagonals = v;
+                    refresh(index);
+                });
+                // fall through
+            case "pad_left":
+            case "pad_right":
+                f.slider("Насколько вести палец до упора", 0.05f, 0.30f, 0.01f, el.radius, false, v -> {
+                    el.radius = v;
+                    refresh(index);
+                });
+                f.slider("Мёртвая зона", 0f, 0.6f, 0.01f, el.deadzone, true, v -> {
+                    el.deadzone = v;
+                    refresh(index);
+                });
+                break;
+            default:
+                break;
+        }
+        if (!el.drag.isEmpty()) {
+            f.note("Палец, который нажал кнопку, продолжает управлять, пока не отпустишь. "
+                    + "Перекатывать его на соседние кнопки при этом нельзя.");
+        }
+    }
+
+    private static final String[] DRAGS = {"", "mouse", "pad_right", "pad_right_swipe", "pad_left", "keys"};
+    private static final String[] DRAG_TITLES = {
+            "Ничем (обычная кнопка)",
+            "Мышью (огонь + прицел)",
+            "Правым стиком геймпада (как джойстик)",
+            "Правым стиком геймпада (камера свайпом)",
+            "Левым стиком геймпада (как джойстик)",
+            "Клавишами, как стик (например, WASD)"};
+
+    private static final String[] ITEM_MODES = {"click", "toggle"};
+    private static final String[] ITEM_MODE_TITLES = {"Нажать один раз", "Залипание: зажать до следующего выбора"};
+
+    private void radialForm(FlexForms.Form f, final FlexProfile.Element el, final int index, final Runnable reopen) {
+        f.note("Зажми кнопку меню и веди палец к пункту, отпусти — пункт сработает. "
+                + "Или коснись кнопки — меню откроется и подождёт касания пункта.");
+        for (int i = 0; i < el.items.size(); i++) {
+            final int k = i;
+            FlexProfile.RadialItem it = el.items.get(i);
+            String name = (it.label == null || it.label.isEmpty()) ? FlexForms.describe(it.bind) : it.label;
+            f.action((i + 1) + ". " + name + "  —  " + FlexForms.describe(it.bind)
+                    + ("toggle".equals(it.mode) ? "  (залипание)" : ""), () -> showItemDialog(el, index, k, reopen));
+        }
+        if (el.items.size() < 12) {
+            f.action("＋ Добавить пункт", () -> {
+                FlexProfile.RadialItem it = new FlexProfile.RadialItem("", "");
+                el.items.add(it);
+                refresh(index);
+                showItemDialog(el, index, el.items.size() - 1, reopen);
+            });
+        }
+        f.slider("Размер кнопки", 0.06f, 0.40f, 0.01f, el.size, false, v -> {
+            el.size = v;
+            refresh(index);
+        });
+        f.slider("Размер открытого меню", 0.15f, 0.48f, 0.01f, el.menuRadius, false, v -> {
+            el.menuRadius = v;
+            refresh(index);
+        });
+        f.toggle("Не закрывать меню после выбора (до касания центра)", el.stayOpen, v -> {
+            el.stayOpen = v;
+            refresh(index);
+        });
+    }
+
+    private void showItemDialog(final FlexProfile.Element el, final int index, final int k, final Runnable reopenMenu) {
+        if (k < 0 || k >= el.items.size()) {
+            return;
+        }
+        final FlexProfile.RadialItem it = el.items.get(k);
+        FlexForms.Form f = new FlexForms.Form(activity);
+        f.binding("Что нажимает", it.bind, v -> {
+            it.bind = v;
+            refresh(index);
+        });
+        f.text("Подпись (можно оставить пустой)", it.label, v -> {
+            it.label = v;
+            refresh(index);
+        });
+        f.choice("Как нажимает", ITEM_MODES, ITEM_MODE_TITLES, it.mode, v -> {
+            it.mode = v;
+            refresh(index);
+        });
+        new AlertDialog.Builder(activity)
+                .setTitle("Пункт " + (k + 1))
+                .setView(f.view())
+                .setPositiveButton("Готово", (d, w) -> reopenMenu.run())
+                .setNegativeButton("Удалить пункт", (d, w) -> {
+                    el.items.remove(k);
+                    refresh(index);
+                    reopenMenu.run();
+                })
+                .setOnCancelListener(d -> reopenMenu.run())
+                .show();
     }
 
     private void trackpadForm(FlexForms.Form f, final FlexProfile.Element el, final int index) {
