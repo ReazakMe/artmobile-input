@@ -1263,7 +1263,12 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
 
             @Override
             public void onKeyboardButton() {
-                showFlexTextInput();
+                // the corner button follows the chosen keyboard mode
+                if (flexStore().getTextMode() == FlexProfileStore.TEXT_LIVE) {
+                    toggleKeyboard();
+                } else {
+                    showFlexTextInput();
+                }
             }
         });
         // Right above the video, below the menu button and other overlays
@@ -1569,7 +1574,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
             return;
         }
         final FlexEngine engine = flexInputView.engine();
-        new FlexTextInput(this, new FlexTextInput.Host() {
+        new FlexTextInput(this, flexStore(), new FlexTextInput.Host() {
             @Override
             public void pasteOnPc(String text, boolean enter, Runnable onDone) {
                 flexSendClipboard(text, () -> {

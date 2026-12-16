@@ -571,4 +571,71 @@ public class FlexInputTest {
         assertEquals(2, rec.mouse.size());               // it just moved the cursor
         assertTrue(rec.mdx > 200);
     }
+
+    private FlexTextInput textWindow(android.app.Activity a, FlexProfileStore store, final String[] pasted, final String[] typed) {
+        return new FlexTextInput(a, store, new FlexTextInput.Host() {
+            @Override
+            public void pasteOnPc(String text, boolean enter, Runnable onDone) {
+                pasted[0] = text + (enter ? "⏎" : "");
+            }
+
+            @Override
+            public void typeOnPc(String text, boolean enter) {
+                typed[0] = text + (enter ? "⏎" : "");
+            }
+
+            @Override
+            public void fetchPcClipboard(FlexForms.Setter<String> onText) {
+            }
+
+            @Override
+            public void copyOnPcAndFetch(FlexForms.Setter<String> onText) {
+            }
+
+            @Override
+            public void openKeysPanel() {
+            }
+
+            @Override
+            public void liveKeyboard() {
+            }
+        });
+    }
+
+    @Test
+    public void keyboardSendKeySendsTextAtOnce() {
+        android.app.Activity a = org.robolectric.Robolectric.buildActivity(android.app.Activity.class).setup().get();
+        FlexProfileStore store = new FlexProfileStore(a);
+        String[] pasted = {null}, typed = {null};
+        FlexTextInput ti = textWindow(a, store, pasted, typed);
+        ti.show();
+        assertEquals(android.view.inputmethod.EditorInfo.IME_ACTION_SEND,
+                ti.field().getImeOptions() & android.view.inputmethod.EditorInfo.IME_MASK_ACTION);
+        ti.field().setText("привет, мир");
+        ti.field().onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_SEND);
+        assertEquals("привет, мир", pasted[0]);
+
+        // typing instead of pasting, with Enter after
+        store.setTextSendMethod(FlexProfileStore.SEND_TYPE);
+        store.setTextEnterAfter(true);
+        FlexTextInput t2 = textWindow(a, store, pasted, typed);
+        t2.show();
+        t2.field().setText("login123");
+        t2.field().onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_SEND);
+        assertEquals("login123⏎", typed[0]);
+    }
+
+    @Test
+    public void plainModeTurnsOffSuggestions() {
+        android.app.Activity a = org.robolectric.Robolectric.buildActivity(android.app.Activity.class).setup().get();
+        FlexProfileStore store = new FlexProfileStore(a);
+        store.setTextMode(FlexProfileStore.TEXT_PLAIN);
+        FlexTextInput ti = textWindow(a, store, new String[1], new String[1]);
+        ti.show();
+        assertTrue((ti.field().getInputType() & android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS) != 0);
+        store.setTextMode(FlexProfileStore.TEXT_AUTOCORRECT);
+        FlexTextInput t2 = textWindow(a, store, new String[1], new String[1]);
+        t2.show();
+        assertTrue((t2.field().getInputType() & android.text.InputType.TYPE_TEXT_FLAG_AUTO_CORRECT) != 0);
+    }
 }

@@ -70,6 +70,36 @@ public final class FlexProfileStore {
         prefs().edit().putInt("long_press_action_v3", action).apply();
     }
 
+    // ---- text window ----
+
+    public static final int TEXT_AUTOCORRECT = 0, TEXT_PLAIN = 1, TEXT_LIVE = 2;
+    public static final int SEND_PASTE = 0, SEND_TYPE = 1;
+
+    /** How the keyboard corner button types: window with corrections, window without, or live. */
+    public int getTextMode() {
+        return prefs().getInt("text_mode", TEXT_AUTOCORRECT);
+    }
+
+    public void setTextMode(int mode) {
+        prefs().edit().putInt("text_mode", mode).apply();
+    }
+
+    public int getTextSendMethod() {
+        return prefs().getInt("text_send", SEND_PASTE);
+    }
+
+    public void setTextSendMethod(int method) {
+        prefs().edit().putInt("text_send", method).apply();
+    }
+
+    public boolean getTextEnterAfter() {
+        return prefs().getBoolean("text_enter", false);
+    }
+
+    public void setTextEnterAfter(boolean enter) {
+        prefs().edit().putBoolean("text_enter", enter).apply();
+    }
+
     /** Negative = use each profile's own opacity. */
     public float getOpacityOverride() {
         return prefs().getFloat("opacity_override", -1f);
