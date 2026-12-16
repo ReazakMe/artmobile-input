@@ -62,12 +62,12 @@ public final class FlexProfileStore {
     }
 
     public int getLongPressAction() {
-        // v2: the default became "right click"; drag is the double tap
-        return prefs().getInt("long_press_action_v2", FlexInputView.LONG_PRESS_RIGHT_CLICK);
+        // v3: hold still, then move = drag; right click is the second-finger tap
+        return prefs().getInt("long_press_action_v3", FlexInputView.LONG_PRESS_DRAG);
     }
 
     public void setLongPressAction(int action) {
-        prefs().edit().putInt("long_press_action_v2", action).apply();
+        prefs().edit().putInt("long_press_action_v3", action).apply();
     }
 
     /** Negative = use each profile's own opacity. */

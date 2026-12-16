@@ -101,6 +101,8 @@ public class FlexInputView extends View {
         FlexBinding tap = FlexBinding.NONE;
         float sens = 1f;
         boolean canDrag;
+        boolean armed;         // mouse: held still long enough, the next move starts a drag
+        float armX, armY;
     }
 
     // ---------------- system buttons and mouse over the controls ----------------
@@ -129,11 +131,10 @@ public class FlexInputView extends View {
 
     private static final long MOUSE_TAP_MS = 350;
     private static final long MOUSE_LONG_PRESS_MS = 400;
-    private static final long DOUBLE_TAP_MS = 400;
     private static final float MOUSE_SLOP_DP = 20f;
     private static final float MOVE_START_DP = 10f;
 
-    private int longPressAction = LONG_PRESS_RIGHT_CLICK;
+    private int longPressAction = LONG_PRESS_DRAG;
 
     /** What holding a finger still on the mouse area does: drag (left button) or right click. */
     public void setLongPressAction(int action) {
@@ -499,9 +500,9 @@ public class FlexInputView extends View {
     // Used for the mouse on free areas and for mouse areas of a profile that have a tap binding:
     //  - move a finger: cursor moves (only after 10 dp, so a careless tap doesn't nudge it);
     //  - short tap without moving the cursor: click (held ~60 ms, so games that poll input see it);
-    //    moving the cursor never clicks;
-    //  - double tap and drag: drag with the left button;
-    //  - hold still: right click (or drag, see setLongPressAction);
+    //    moving the cursor never clicks, and taps are never merged into a drag;
+    //  - hold still: vibration; then move = drag with the left button, lift = nothing
+    //    (or a right click instead, see setLongPressAction);
     //  - tap with a second finger: right click; move the second finger: scroll.
 
     private boolean isLeftClick(FlexBinding b) {
@@ -535,13 +536,6 @@ public class FlexInputView extends View {
             p.moving = true;
             return;
         }
-        if (p.canDrag && lastMouseTapUp > 0 && time - lastMouseTapUp < DOUBLE_TAP_MS
-                && dist(x, y, lastTapX, lastTapY) < 80f * density) {
-            // second tap of a double tap: hold the left button and drag
-            p.dragging = true;
-            engine.press(LMB);
-            return;
-        }
         longPress = () -> {
             longPress = null;
             if (mousePtr != p || p.dragging || p.rightClicked || p.moving
@@ -549,8 +543,11 @@ public class FlexInputView extends View {
                 return;
             }
             if (longPressAction == LONG_PRESS_DRAG && p.canDrag) {
-                engine.press(LMB);
-                p.dragging = true;
+                // armed: the left button goes down only when the finger starts moving,
+                // so lifting the finger now does nothing
+                p.armed = true;
+                p.armX = p.lastX;
+                p.armY = p.lastY;
             } else {
                 engine.click(RMB);
                 p.rightClicked = true;
@@ -564,6 +561,15 @@ public class FlexInputView extends View {
     private void mouseMove(Ptr p, float x, float y, float dx, float dy) {
         if (p.live == null && mouseMode == MOUSE_DIRECT) {
             engine.mouseAbsolute(x, y);
+            return;
+        }
+        if (p.armed && !p.dragging) {
+            if (dist(x, y, p.armX, p.armY) >= MOVE_START_DP * density) {
+                engine.press(LMB);
+                p.dragging = true;
+                p.moving = true;
+                engine.moveMouse((x - p.armX) * p.sens, (y - p.armY) * p.sens);
+            }
             return;
         }
         if (!p.moving) {
@@ -613,7 +619,7 @@ public class FlexInputView extends View {
                 if (p.dragging) {
                     engine.release(LMB);
                     lastMouseTapUp = 0;
-                } else if (!p.tap.isEmpty() && !p.rightClicked && !p.moving
+                } else if (!p.tap.isEmpty() && !p.rightClicked && !p.moving && !p.armed
                         && time - p.downTime <= MOUSE_TAP_MS) {
                     // A click only if the cursor didn't move: moving it never clicks
                     engine.click(p.tap);

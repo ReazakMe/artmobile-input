@@ -476,58 +476,6 @@ public class FlexInputTest {
     }
 
     @Test
-    public void holdStillThenMoveDrags() {
-        Rec rec = new Rec();
-        FlexInputView v = view(rec, preset("Рабочий"));
-        v.setLongPressAction(FlexInputView.LONG_PRESS_DRAG);
-        touch(v, MotionEvent.ACTION_DOWN, 1200, 500);
-        idle(450);                                       // long press
-        assertEquals("+1", rec.mouse.get(0));            // left button grabbed
-        touch(v, MotionEvent.ACTION_MOVE, 1300, 500);
-        assertTrue(rec.mdx > 100);
-        assertEquals(1, rec.mouse.size());               // still held while dragging
-        touch(v, MotionEvent.ACTION_UP, 1300, 500);
-        assertEquals("-1", rec.mouse.get(1));
-        idle(100);
-        assertEquals(2, rec.mouse.size());               // no extra click after the drag
-    }
-
-    @Test
-    public void longPressIsRightClickByDefault() {
-        Rec rec = new Rec();
-        FlexInputView v = view(rec, preset("Рабочий"));
-        touch(v, MotionEvent.ACTION_DOWN, 1200, 500);
-        idle(450);
-        idle(100);
-        assertEquals("+3", rec.mouse.get(0));
-        assertEquals("-3", rec.mouse.get(1));
-        touch(v, MotionEvent.ACTION_UP, 1200, 500);
-        idle(100);
-        assertEquals(2, rec.mouse.size());               // no left click on lifting the finger
-    }
-
-    @Test
-    public void doubleTapAndDrag() {
-        Rec rec = new Rec();
-        FlexInputView v = view(rec, preset("Рабочий"));
-        MotionEvent d1 = MotionEvent.obtain(1000, 1000, MotionEvent.ACTION_DOWN, 1200, 500, 0);
-        v.onTouchEvent(d1);
-        MotionEvent u1 = MotionEvent.obtain(1000, 1100, MotionEvent.ACTION_UP, 1200, 500, 0);
-        v.onTouchEvent(u1);
-        idle(100);
-        assertEquals(2, rec.mouse.size());               // first tap = click
-        MotionEvent d2 = MotionEvent.obtain(1300, 1300, MotionEvent.ACTION_DOWN, 1205, 505, 0);
-        v.onTouchEvent(d2);
-        assertEquals("+1", rec.mouse.get(2));            // second tap grabs the button
-        MotionEvent m2 = MotionEvent.obtain(1300, 1400, MotionEvent.ACTION_MOVE, 1400, 505, 0);
-        v.onTouchEvent(m2);
-        MotionEvent u2 = MotionEvent.obtain(1300, 1500, MotionEvent.ACTION_UP, 1400, 505, 0);
-        v.onTouchEvent(u2);
-        assertEquals("-1", rec.mouse.get(3));
-        assertTrue(rec.mdx > 200);
-    }
-
-    @Test
     public void secondFingerTapIsRightClick() {
         Rec rec = new Rec();
         FlexInputView v = view(rec, preset("Рабочий"));
@@ -563,5 +511,64 @@ public class FlexInputTest {
         assertEquals(1, rec.mouse.size());
         idle(FlexEngine.CLICK_MS + 10);
         assertEquals("-3", rec.mouse.get(1));
+    }
+
+    @Test
+    public void holdStillThenMoveDrags() {
+        Rec rec = new Rec();
+        FlexInputView v = view(rec, preset("Рабочий"));
+        touch(v, MotionEvent.ACTION_DOWN, 1200, 500);
+        idle(450);                                       // long press: armed, nothing pressed yet
+        assertTrue(rec.mouse.isEmpty());
+        touch(v, MotionEvent.ACTION_MOVE, 1300, 500);
+        assertEquals("+1", rec.mouse.get(0));            // the move grabs the left button
+        assertTrue(rec.mdx > 100);
+        touch(v, MotionEvent.ACTION_UP, 1300, 500);
+        assertEquals("-1", rec.mouse.get(1));
+        idle(100);
+        assertEquals(2, rec.mouse.size());               // no extra click after the drag
+    }
+
+    @Test
+    public void holdStillAndLiftDoesNothing() {
+        Rec rec = new Rec();
+        FlexInputView v = view(rec, preset("Рабочий"));
+        touch(v, MotionEvent.ACTION_DOWN, 1200, 500);
+        idle(450);
+        touch(v, MotionEvent.ACTION_UP, 1200, 500);
+        idle(100);
+        assertTrue(rec.mouse.isEmpty());
+        assertEquals(0, rec.mdx);
+    }
+
+    @Test
+    public void longPressCanBeRightClick() {
+        Rec rec = new Rec();
+        FlexInputView v = view(rec, preset("Рабочий"));
+        v.setLongPressAction(FlexInputView.LONG_PRESS_RIGHT_CLICK);
+        touch(v, MotionEvent.ACTION_DOWN, 1200, 500);
+        idle(450);
+        idle(100);
+        assertEquals("+3", rec.mouse.get(0));
+        assertEquals("-3", rec.mouse.get(1));
+        touch(v, MotionEvent.ACTION_UP, 1200, 500);
+        idle(100);
+        assertEquals(2, rec.mouse.size());
+    }
+
+    @Test
+    public void doubleTapIsTwoClicksNotADrag() {
+        Rec rec = new Rec();
+        FlexInputView v = view(rec, preset("Рабочий"));
+        v.onTouchEvent(MotionEvent.obtain(1000, 1000, MotionEvent.ACTION_DOWN, 1200, 500, 0));
+        v.onTouchEvent(MotionEvent.obtain(1000, 1100, MotionEvent.ACTION_UP, 1200, 500, 0));
+        idle(100);
+        v.onTouchEvent(MotionEvent.obtain(1300, 1300, MotionEvent.ACTION_DOWN, 1205, 505, 0));
+        assertEquals(2, rec.mouse.size());               // second touch doesn't grab the button
+        v.onTouchEvent(MotionEvent.obtain(1300, 1400, MotionEvent.ACTION_MOVE, 1400, 505, 0));
+        v.onTouchEvent(MotionEvent.obtain(1300, 1500, MotionEvent.ACTION_UP, 1400, 505, 0));
+        idle(100);
+        assertEquals(2, rec.mouse.size());               // it just moved the cursor
+        assertTrue(rec.mdx > 200);
     }
 }
