@@ -131,9 +131,9 @@ public class FlexInputView extends View {
     private static final long MOUSE_LONG_PRESS_MS = 400;
     private static final long DOUBLE_TAP_MS = 400;
     private static final float MOUSE_SLOP_DP = 20f;
-    private static final float MOVE_START_DP = 6f;
+    private static final float MOVE_START_DP = 10f;
 
-    private int longPressAction = LONG_PRESS_DRAG;
+    private int longPressAction = LONG_PRESS_RIGHT_CLICK;
 
     /** What holding a finger still on the mouse area does: drag (left button) or right click. */
     public void setLongPressAction(int action) {
@@ -497,10 +497,11 @@ public class FlexInputView extends View {
     // ---------------- mouse gestures ----------------
     //
     // Used for the mouse on free areas and for mouse areas of a profile that have a tap binding:
-    //  - move a finger: cursor moves (only after a few dp, so a careless tap doesn't nudge it);
-    //  - short tap: click (the button is held ~60 ms, so games that poll input don't miss it);
+    //  - move a finger: cursor moves (only after 10 dp, so a careless tap doesn't nudge it);
+    //  - short tap without moving the cursor: click (held ~60 ms, so games that poll input see it);
+    //    moving the cursor never clicks;
     //  - double tap and drag: drag with the left button;
-    //  - hold still: drag with the left button (or right click, see setLongPressAction);
+    //  - hold still: right click (or drag, see setLongPressAction);
     //  - tap with a second finger: right click; move the second finger: scroll.
 
     private boolean isLeftClick(FlexBinding b) {
@@ -612,8 +613,9 @@ public class FlexInputView extends View {
                 if (p.dragging) {
                     engine.release(LMB);
                     lastMouseTapUp = 0;
-                } else if (!p.tap.isEmpty() && !p.rightClicked && time - p.downTime <= MOUSE_TAP_MS
-                        && p.travel <= MOUSE_SLOP_DP * density) {
+                } else if (!p.tap.isEmpty() && !p.rightClicked && !p.moving
+                        && time - p.downTime <= MOUSE_TAP_MS) {
+                    // A click only if the cursor didn't move: moving it never clicks
                     engine.click(p.tap);
                     lastMouseTapUp = Math.max(1, time);
                     lastTapX = p.lastX;

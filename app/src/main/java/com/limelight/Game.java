@@ -1479,8 +1479,10 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
     private void flexClipboardError(boolean read, String detail) {
         String perm = read ? "Clipboard Read" : "Clipboard Set";
         String msg = (detail != null && !detail.isEmpty() ? "Ошибка: " + detail + "\n\n" : "")
-                + "Проверь в панели Apollo (в браузере: https://IP-компьютера:47990, раздел с клиентами) "
-                + "права этого устройства: должно быть разрешено «" + perm + "».";
+                + "Apollo не разрешает это действие этому телефону. Открой панель Apollo "
+                + "(в браузере: https://IP-компьютера:47990) → страница «PIN» → раздел «Device Management», "
+                + "нажми на свой телефон и включи «" + perm + "», затем зелёная галочка ✓. "
+                + "Mouse Input и Keyboard Input при этом не выключай.";
         if (!read) {
             msg += "\n\nМожно также нажать «Напечатать на ПК» в окне ввода текста: тогда буфер не нужен.";
         }

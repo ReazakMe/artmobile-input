@@ -443,11 +443,24 @@ public class FlexInputTest {
         Rec rec = new Rec();
         FlexInputView v = view(rec, preset("Рабочий"));
         touch(v, MotionEvent.ACTION_DOWN, 1200, 500);
-        touch(v, MotionEvent.ACTION_MOVE, 1210, 510);   // finger slipped ~14 px
-        touch(v, MotionEvent.ACTION_UP, 1210, 510);
+        touch(v, MotionEvent.ACTION_MOVE, 1206, 505);   // finger slipped ~8 px: cursor stays
+        touch(v, MotionEvent.ACTION_UP, 1206, 505);
         idle(100);
+        assertEquals(0, rec.mdx);
         assertEquals("+1", rec.mouse.get(0));
         assertEquals("-1", rec.mouse.get(1));
+    }
+
+    @Test
+    public void shortCursorMoveNeverClicks() {
+        Rec rec = new Rec();
+        FlexInputView v = view(rec, preset("Рабочий"));
+        touch(v, MotionEvent.ACTION_DOWN, 1200, 500);
+        touch(v, MotionEvent.ACTION_MOVE, 1212, 506);   // a quick small nudge of the cursor
+        touch(v, MotionEvent.ACTION_UP, 1212, 506);
+        idle(100);
+        assertTrue(rec.mdx > 0);
+        assertTrue(rec.mouse.isEmpty());
     }
 
     @Test
@@ -466,6 +479,7 @@ public class FlexInputTest {
     public void holdStillThenMoveDrags() {
         Rec rec = new Rec();
         FlexInputView v = view(rec, preset("Рабочий"));
+        v.setLongPressAction(FlexInputView.LONG_PRESS_DRAG);
         touch(v, MotionEvent.ACTION_DOWN, 1200, 500);
         idle(450);                                       // long press
         assertEquals("+1", rec.mouse.get(0));            // left button grabbed
@@ -479,10 +493,9 @@ public class FlexInputTest {
     }
 
     @Test
-    public void longPressCanBeRightClick() {
+    public void longPressIsRightClickByDefault() {
         Rec rec = new Rec();
         FlexInputView v = view(rec, preset("Рабочий"));
-        v.setLongPressAction(FlexInputView.LONG_PRESS_RIGHT_CLICK);
         touch(v, MotionEvent.ACTION_DOWN, 1200, 500);
         idle(450);
         idle(100);
