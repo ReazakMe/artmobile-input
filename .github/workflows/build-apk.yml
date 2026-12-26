@@ -26,13 +26,6 @@ jobs:
           java-version: '17'
           cache: gradle
 
-      # A fixed debug key, so that each new build installs over the previous one
-      # instead of failing with "signature mismatch".
-      - name: Use fixed debug signing key
-        run: |
-          mkdir -p ~/.android
-          cp ci/debug.keystore ~/.android/debug.keystore
-
       - name: Build debug APK
         run: ./gradlew --no-daemon --stacktrace assembleNonRoot_gameDebug
 
@@ -41,6 +34,15 @@ jobs:
           APK=$(ls app/build/outputs/apk/nonRoot_game/debug/*arm64-v8a*.apk | head -1)
           echo "Built: $APK"
           cp "$APK" artmobile-input.apk
+
+      # A build signed with another key can't be installed over the previous one
+      - name: Check that the APK is signed with the fixed key
+        run: |
+          WANT=$(keytool -list -v -keystore ci/debug.keystore -storepass android | grep 'SHA256:' | head -1 | sed 's/.*SHA256: //' | tr -d ': ' | tr 'A-F' 'a-f')
+          SIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          "$SIGNER" verify --print-certs artmobile-input.apk | tee certs.txt
+          test -n "$WANT"
+          grep -q "$WANT" certs.txt
 
       - uses: actions/upload-artifact@v4
         with:

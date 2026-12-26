@@ -93,9 +93,21 @@ android {
         }
     }
 
+    // ArtMobile: one fixed key for every build. The key must be named here: the CI runner looks
+    // for ~/.android/debug.keystore elsewhere and silently made a new random key each time.
+    signingConfigs {
+        artmobile {
+            storeFile rootProject.file('ci/debug.keystore')
+            storePassword 'android'
+            keyAlias 'androiddebugkey'
+            keyPassword 'android'
+        }
+    }
+
     buildTypes {
         debug {
-            applicationIdSuffix ".noirdebug"
+            signingConfig signingConfigs.artmobile
+            applicationIdSuffix ".artmobile"
             resValue "string", "app_label", "ArtMobile"
             resValue "string", "app_label_root", "ArtMobile (Root)"
             resValue "string", "app_label_game", "ArtMobile (Game)"
