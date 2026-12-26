@@ -826,6 +826,7 @@ public class FlexInputTest {
     }
 
     @Test
+    @Config(sdk = {33}, shadows = {com.limelight.shadows.ShadowMoonBridge.class})
     public void backgroundStreamIsOnByDefault() {
         Context ctx = ApplicationProvider.getApplicationContext();
         assertTrue(com.limelight.preferences.PreferenceConfiguration.readPreferences(ctx).backgroundStream);
