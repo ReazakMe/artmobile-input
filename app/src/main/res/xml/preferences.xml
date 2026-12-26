@@ -661,6 +661,12 @@
             android:summary="@string/summary_checkbox_flex_input"
             android:title="@string/title_checkbox_flex_input"
             app:iconSpaceReserved="false" />
+        <CheckBoxPreference
+            android:defaultValue="true"
+            android:key="checkbox_background_stream"
+            android:summary="@string/summary_background_stream"
+            android:title="@string/title_background_stream"
+            app:iconSpaceReserved="false" />
         <Preference
             android:key="flex_import_file"
             android:summary="@string/summary_flex_import_file"

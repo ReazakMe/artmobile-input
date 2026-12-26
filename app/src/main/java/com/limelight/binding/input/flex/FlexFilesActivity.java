@@ -115,7 +115,7 @@ public final class FlexFilesActivity extends Activity {
             store.setControlsOn(true);
             PreferenceManager.getDefaultSharedPreferences(this).edit()
                     .putBoolean(FlexProfileStore.PREF_ENABLED, true).apply();
-            message("Раскладка «" + p.name + "» добавлена и выбрана. Запусти стрим, она уже будет на экране.");
+            message("Раскладка «" + p.name + "» добавлена и выбрана. Она уже будет на экране, когда вернёшься в стрим или запустишь его.");
         } catch (Exception e) {
             message("Не удалось сохранить раскладку: " + e.getMessage());
         }

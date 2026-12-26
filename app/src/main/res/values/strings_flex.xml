@@ -23,4 +23,11 @@
     <string name="flex_files_continue">Continue</string>
     <string name="title_flex_import_file">Load layout from file</string>
     <string name="summary_flex_import_file">Adds a JSON layout and selects it</string>
+    <string name="title_background_stream">Keep the stream in the background</string>
+    <string name="summary_background_stream">The sound of the PC goes on when you open another app or turn the screen off</string>
+    <string name="background_channel">Running stream</string>
+    <string name="background_title">The stream is running</string>
+    <string name="background_text">Tap to return</string>
+    <string name="background_disconnect">Disconnect</string>
+    <string name="background_resume_failed">Could not bring the picture back. Start the stream again, the game on the PC is still running</string>
 </resources>

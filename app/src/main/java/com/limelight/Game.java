@@ -1758,6 +1758,10 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
 
     /** Files are handled outside of the stream: a picker on top of this activity ends it. */
     private void openFlexFiles(final Intent intent) {
+        if (mayStayInBackground()) {
+            startActivity(intent);   // the stream waits in the background
+            return;
+        }
         new AlertDialog.Builder(this)
                 .setTitle(R.string.flex_menu_title)
                 .setMessage(R.string.flex_files_leave)
@@ -2335,6 +2339,13 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
     protected void onDestroy() {
         super.onDestroy();
 
+        // Closed while in the background: onStop() has left the connection open
+        if (inBackground) {
+            displayedFailureDialog = true;
+            stopConnection();
+        }
+        StreamKeepAliveService.stop(this);
+
         instance = null;
         timerHandler.removeCallbacksAndMessages(null);
 
@@ -2390,9 +2401,60 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
         super.onPause();
     }
 
+    // ---- ArtMobile: the sound goes on when another app is opened or the screen is off ----
+
+    private boolean inBackground = false;
+
+    private boolean mayStayInBackground() {
+        return prefConfig != null && prefConfig.backgroundStream && connected && !isFinishing()
+                && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                && !isInPictureInPictureMode()   // closing the small window means "end it"
+                && !isOnExternalDisplay()
+                && prefConfig.renderMode == 0;   // the 3D modes need their own surface
+    }
+
+    private void askForNotifications() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU
+                || checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
+            return;
+        }
+        SharedPreferences prefs = getSharedPreferences("background_stream", MODE_PRIVATE);
+        if (!prefs.getBoolean("asked", false)) {
+            // Once: the notification has the "disconnect" button
+            prefs.edit().putBoolean("asked", true).apply();
+            requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 0x4152);
+        }
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        if (!inBackground) {
+            return;
+        }
+        inBackground = false;
+        hideSystemUi(500);
+        // A layout may have been loaded from a file meanwhile
+        if (flexInputView != null && !isFlexEditing() && flexInputView.getProfile() != null) {
+            FlexProfile selected = flexStore().selected();
+            if (!selected.name.equals(flexInputView.getProfile().name)) {
+                applyFlexProfile(selected);
+            }
+        }
+    }
+
     @Override
     protected void onStop() {
         super.onStop();
+
+        if (mayStayInBackground()) {
+            // Let go of all keys and buttons, keep everything else as it is
+            inBackground = true;
+            if (flexInputView != null) {
+                flexInputView.releaseAll();
+            }
+            return;
+        }
 
         SpinnerDialog.closeDialogs(this);
         Dialog.closeDialogs();
@@ -4092,6 +4154,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
         if (connecting || connected) {
             connecting = connected = false;
             updatePipAutoEnter();
+            StreamKeepAliveService.stop(this);
 
             controllerHandler.stop();
 
@@ -4324,6 +4387,11 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
                 connecting = false;
                 updatePipAutoEnter();
 
+                if (mayStayInBackground()) {
+                    StreamKeepAliveService.start(Game.this);
+                    askForNotifications();
+                }
+
                 // Hide the mouse cursor now after a short delay.
                 // Doing it before dismissing the spinner seems to be undone
                 // when the spinner gets displayed. On Android Q, even now
@@ -4450,6 +4518,13 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
 
         surfaceCreated = true;
 
+        if (decoderRenderer != null && decoderRenderer.isVideoPaused()
+                && !decoderRenderer.resumeVideo(holder.getSurface())) {
+            Toast.makeText(this, R.string.background_resume_failed, Toast.LENGTH_LONG).show();
+            finish();
+            return;
+        }
+
         // Android will pick the lowest matching refresh rate for a given frame rate value, so we want
         // to report the true FPS value if refresh rate reduction is enabled. We also report the true
         // FPS value if there's no suitable matching refresh rate. In that case, Android could try to
@@ -4486,6 +4561,10 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
             throw new IllegalStateException("Surface destroyed before creation!");
         }
 
+        if (mayStayInBackground() && decoderRenderer.pauseVideo()) {
+            return;
+        }
+
         if (attemptedConnection) {
             // Let the decoder know immediately that the surface is gone
             decoderRenderer.prepareForStop();
@@ -4493,6 +4572,11 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
             if (connected) {
                 stopConnection();
             }
+        }
+
+        if (inBackground) {
+            // This phone can't keep the stream without a screen: end it as before
+            finish();
         }
     }
 

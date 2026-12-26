@@ -23,4 +23,11 @@
     <string name="flex_files_continue">Продолжить</string>
     <string name="title_flex_import_file">Загрузить раскладку из файла</string>
     <string name="summary_flex_import_file">Добавляет раскладку JSON и сразу её выбирает</string>
+    <string name="title_background_stream">Не отключаться при сворачивании</string>
+    <string name="summary_background_stream">Звук с ПК продолжает идти, когда открываешь другое приложение или гасишь экран</string>
+    <string name="background_channel">Идущий стрим</string>
+    <string name="background_title">Стрим продолжается</string>
+    <string name="background_text">Нажми, чтобы вернуться</string>
+    <string name="background_disconnect">Отключиться</string>
+    <string name="background_resume_failed">Не получилось вернуть картинку. Запусти стрим снова, игра на ПК продолжает работать</string>
 </resources>

@@ -362,6 +362,93 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         this.renderTarget = renderTarget;
     }
 
+    // ---- ArtMobile: the stream goes on while the app is not on the screen ----
+
+    private volatile boolean videoPaused;
+    private volatile boolean needIdrAfterPause;
+    private android.media.ImageReader pausedReader;
+    private HandlerThread pausedReaderThread;
+
+    /**
+     * The screen surface is about to disappear: point the decoder at an off-screen one and ignore
+     * video until resumeVideo(). Returns false if the device can't do that; the stream has to end then.
+     */
+    @TargetApi(Build.VERSION_CODES.Q)
+    public boolean pauseVideo() {
+        if (videoPaused) {
+            return true;
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || stopping || videoDecoder == null) {
+            return false;
+        }
+        videoPaused = true;
+        synchronized (codecRecoveryMonitor) {
+            try {
+                pausedReaderThread = new HandlerThread("Video - Paused");
+                pausedReaderThread.start();
+                // GPU-readable and opaque, like the screen, so the decoder accepts the switch
+                pausedReader = android.media.ImageReader.newInstance(Math.max(1, initialWidth),
+                        Math.max(1, initialHeight), android.graphics.ImageFormat.PRIVATE, 3,
+                        android.hardware.HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE);
+                pausedReader.setOnImageAvailableListener(reader -> {
+                    try {
+                        android.media.Image image = reader.acquireLatestImage();
+                        if (image != null) {
+                            image.close();
+                        }
+                    } catch (IllegalStateException ignored) {
+                        // closed meanwhile
+                    }
+                }, new Handler(pausedReaderThread.getLooper()));
+                videoDecoder.setOutputSurface(pausedReader.getSurface());
+                renderTarget = pausedReader.getSurface();
+                return true;
+            } catch (RuntimeException e) {
+                LimeLog.warning("Can't keep the stream without a screen: " + e);
+                releasePausedSurface();
+                videoPaused = false;
+                return false;
+            }
+        }
+    }
+
+    /** Back on the screen. Returns false if the decoder didn't accept the new surface. */
+    @TargetApi(Build.VERSION_CODES.M)
+    public boolean resumeVideo(Surface surface) {
+        if (!videoPaused) {
+            return true;
+        }
+        synchronized (codecRecoveryMonitor) {
+            try {
+                videoDecoder.setOutputSurface(surface);
+                renderTarget = surface;
+            } catch (RuntimeException e) {
+                LimeLog.warning("Can't return the video to the screen: " + e);
+                return false;
+            }
+        }
+        // Frames were skipped, so decoding can only go on from a key frame
+        needIdrAfterPause = true;
+        videoPaused = false;
+        releasePausedSurface();
+        return true;
+    }
+
+    public boolean isVideoPaused() {
+        return videoPaused;
+    }
+
+    private void releasePausedSurface() {
+        if (pausedReader != null) {
+            pausedReader.close();
+            pausedReader = null;
+        }
+        if (pausedReaderThread != null) {
+            pausedReaderThread.quit();
+            pausedReaderThread = null;
+        }
+    }
+
     public MediaCodecDecoderRenderer(Activity activity, PreferenceConfiguration prefs,
                                      CrashListener crashListener, int consecutiveCrashCount,
                                      boolean meteredData, boolean requestedHdr, boolean invertResolution,
@@ -1644,6 +1731,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     @Override
     public void cleanup() {
         videoDecoder.release();
+        releasePausedSurface();
     }
 
     @Override
@@ -1748,6 +1836,19 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         if (stopping) {
             // Don't bother if we're stopping
             return MoonBridge.DR_OK;
+        }
+
+        if (videoPaused) {
+            // Not on the screen: skip the video, the sound goes its own way
+            lastFrameNumber = frameNumber;
+            return MoonBridge.DR_OK;
+        }
+        if (needIdrAfterPause) {
+            if (frameType != MoonBridge.FRAME_TYPE_IDR) {
+                lastFrameNumber = frameNumber;
+                return MoonBridge.DR_NEED_IDR;
+            }
+            needIdrAfterPause = false;
         }
 
         if (lastFrameNumber == 0) {

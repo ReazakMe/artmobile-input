@@ -813,4 +813,21 @@ public class FlexInputTest {
         idle(50);
         assertEquals("Выбран", new FlexProfileStore(ctx).selected().name);
     }
+
+    @Test
+    public void keepAliveServiceShowsNotificationAndNeedsAStream() {
+        com.limelight.StreamKeepAliveService svc = org.robolectric.Robolectric.buildService(
+                com.limelight.StreamKeepAliveService.class).create().startCommand(0, 1).get();
+        org.robolectric.shadows.ShadowService ss = org.robolectric.Shadows.shadowOf(svc);
+        android.app.Notification n = ss.getLastForegroundNotification();
+        assertTrue(n != null);
+        assertEquals(1, n.actions.length);       // "disconnect"
+        assertTrue(ss.isStoppedBySelf());        // no stream: nothing to keep alive
+    }
+
+    @Test
+    public void backgroundStreamIsOnByDefault() {
+        Context ctx = ApplicationProvider.getApplicationContext();
+        assertTrue(com.limelight.preferences.PreferenceConfiguration.readPreferences(ctx).backgroundStream);
+    }
 }
