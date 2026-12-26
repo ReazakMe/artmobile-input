@@ -661,6 +661,11 @@
             android:summary="@string/summary_checkbox_flex_input"
             android:title="@string/title_checkbox_flex_input"
             app:iconSpaceReserved="false" />
+        <Preference
+            android:key="flex_import_file"
+            android:summary="@string/summary_flex_import_file"
+            android:title="@string/title_flex_import_file"
+            app:iconSpaceReserved="false" />
     </PreferenceCategory>
 
     <PreferenceCategory

@@ -740,6 +740,15 @@ public class StreamSettings extends AppCompatActivity {
             });
 
             Preference _pref;
+            // ArtMobile: load a flexible controls layout without starting a stream
+            _pref = findPreference("flex_import_file");
+            if (_pref != null) {
+                _pref.setOnPreferenceClickListener(preference -> {
+                    startActivity(com.limelight.binding.input.flex.FlexFilesActivity.importIntent(requireContext()));
+                    return true;
+                });
+            }
+
             _pref = findPreference("import_keyboard_file");
             if (_pref != null) {
                 _pref.setOnPreferenceClickListener(new Preference.OnPreferenceClickListener() {

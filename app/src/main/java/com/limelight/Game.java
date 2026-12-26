@@ -37,6 +37,7 @@ import com.limelight.nvstream.http.NvHTTP;
 import com.limelight.binding.input.flex.FlexEditor;
 import com.limelight.binding.input.flex.FlexBinding;
 import com.limelight.binding.input.flex.FlexEngine;
+import com.limelight.binding.input.flex.FlexFilesActivity;
 import com.limelight.binding.input.flex.FlexForms;
 import com.limelight.binding.input.flex.FlexKeysPanel;
 import com.limelight.binding.input.flex.FlexTextInput;
@@ -117,8 +118,6 @@ import android.view.inputmethod.InputMethodManager;
 import android.widget.TextView;
 import android.widget.Toast;
 import android.widget.ImageButton;
-import androidx.activity.result.ActivityResultLauncher;
-import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.app.NotificationManagerCompat;
@@ -1166,12 +1165,6 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
     private FlexEditor flexEditor;
     private FlexKeysPanel flexKeysPanel;
 
-    private final ActivityResultLauncher<String[]> flexImportLauncher =
-            registerForActivityResult(new ActivityResultContracts.OpenDocument(), this::onFlexProfilePicked);
-
-    private final ActivityResultLauncher<String> flexExportLauncher =
-            registerForActivityResult(new ActivityResultContracts.CreateDocument("application/json"), this::onFlexExportTarget);
-
     private final FlexOutput flexOutput = new FlexOutput() {
         @Override
         public void sendKey(short vk, boolean down, byte modifiers) {
@@ -1697,11 +1690,14 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
         }
 
         labels.add(getString(R.string.flex_import));
-        actions.add(() -> flexImportLauncher.launch(new String[]{"application/json", "text/plain", "application/octet-stream"}));
+        actions.add(() -> openFlexFiles(FlexFilesActivity.importIntent(this)));
+
+        labels.add(getString(R.string.flex_paste));
+        actions.add(this::pasteFlexProfile);
 
         if (isFlexInputShown()) {
             labels.add(getString(R.string.flex_export));
-            actions.add(() -> flexExportLauncher.launch(flexInputView.getProfile().name + ".json"));
+            actions.add(() -> openFlexFiles(FlexFilesActivity.exportIntent(this, flexInputView.getProfile().name)));
         }
 
         boolean hasUser = false;
@@ -1742,14 +1738,15 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
                 .show();
     }
 
-    private void onFlexProfilePicked(android.net.Uri uri) {
-        if (uri == null) {
+    /** Adds a layout copied as text; works without leaving the stream. */
+    private void pasteFlexProfile() {
+        String json = FlexTextInput.phoneClipboard(this);
+        if (json == null || json.trim().isEmpty()) {
+            Toast.makeText(this, "В буфере телефона нет текста", Toast.LENGTH_SHORT).show();
             return;
         }
         try {
-            String json = FlexProfileStore.readAll(getContentResolver().openInputStream(uri));
-            FlexProfile p = flexStore().importJson(json);
-            applyFlexProfile(p);
+            applyFlexProfile(flexStore().importJson(json));
         } catch (Exception e) {
             new AlertDialog.Builder(this)
                     .setTitle(R.string.flex_menu_title)
@@ -1759,19 +1756,14 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
         }
     }
 
-    private void onFlexExportTarget(android.net.Uri uri) {
-        if (uri == null || flexInputView == null) {
-            return;
-        }
-        try (java.io.OutputStream out = getContentResolver().openOutputStream(uri)) {
-            if (out == null) {
-                throw new java.io.IOException("no output stream");
-            }
-            out.write(flexInputView.getProfile().toJson().getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            Toast.makeText(this, R.string.flex_exported, Toast.LENGTH_SHORT).show();
-        } catch (Exception e) {
-            Toast.makeText(this, getString(R.string.flex_import_error, String.valueOf(e.getMessage())), Toast.LENGTH_LONG).show();
-        }
+    /** Files are handled outside of the stream: a picker on top of this activity ends it. */
+    private void openFlexFiles(final Intent intent) {
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.flex_menu_title)
+                .setMessage(R.string.flex_files_leave)
+                .setPositiveButton(R.string.flex_files_continue, (d, w) -> startActivity(intent))
+                .setNegativeButton(R.string.game_menu_cancel, null)
+                .show();
     }
 
     private void setPreferredOrientationForActivity() {

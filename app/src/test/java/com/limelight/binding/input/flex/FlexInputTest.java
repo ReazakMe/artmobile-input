@@ -756,4 +756,61 @@ public class FlexInputTest {
         assertTrue(q.elements.get(0).stayOpen);
         assertEquals("mouse", q.elements.get(1).drag);
     }
+
+    @Test
+    public void dotaAbilityAimsAndCastsOnRelease() {
+        Rec rec = new Rec();
+        FlexInputView v = view(rec, preset("Dota 2"));
+        float x = 0.86f * W, y = 0.88f * H;
+        touch(v, MotionEvent.ACTION_DOWN, x, y);
+        touch(v, MotionEvent.ACTION_MOVE, x - 100, y - 100);
+        assertEquals("+51/0", rec.keys.get(0));
+        assertEquals(1, rec.keys.size());                 // still held while aiming
+        assertTrue(rec.mdx < -100);
+        touch(v, MotionEvent.ACTION_UP, x - 100, y - 100);
+        assertEquals("-51/0", rec.keys.get(1));
+        // a tap in the middle = right click
+        touch(v, MotionEvent.ACTION_DOWN, 1200, 500);
+        touch(v, MotionEvent.ACTION_UP, 1200, 500);
+        assertEquals("+3", rec.mouse.get(0));
+    }
+
+    @Test
+    public void layoutFileOpensFromFileManager() throws Exception {
+        Context ctx = ApplicationProvider.getApplicationContext();
+        FlexProfile p = preset("Гонки").copy();
+        p.name = "Из файла";
+        android.net.Uri uri = android.net.Uri.parse("content://test/layout.json");
+        org.robolectric.Shadows.shadowOf(ctx.getContentResolver()).registerInputStream(uri,
+                new java.io.ByteArrayInputStream(p.toJson().getBytes("UTF-8")));
+        android.content.Intent in = new android.content.Intent(ctx, FlexFilesActivity.class)
+                .setAction(android.content.Intent.ACTION_VIEW).setDataAndType(uri, "application/json");
+        org.robolectric.Robolectric.buildActivity(FlexFilesActivity.class, in).setup();
+        android.app.AlertDialog d = (android.app.AlertDialog) org.robolectric.shadows.ShadowDialog.getLatestDialog();
+        d.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick();
+        idle(50);
+        FlexProfileStore store = new FlexProfileStore(ctx);
+        assertTrue(store.isUserProfile("Из файла"));
+        assertEquals("Из файла", store.selected().name);
+    }
+
+    @Test
+    public void layoutFilePickerResultIsImported() throws Exception {
+        Context ctx = ApplicationProvider.getApplicationContext();
+        FlexProfile p = preset("Гонки").copy();
+        p.name = "Выбран";
+        android.net.Uri uri = android.net.Uri.parse("content://test/picked.json");
+        org.robolectric.Shadows.shadowOf(ctx.getContentResolver()).registerInputStream(uri,
+                new java.io.ByteArrayInputStream(p.toJson().getBytes("UTF-8")));
+        FlexFilesActivity a = org.robolectric.Robolectric.buildActivity(FlexFilesActivity.class,
+                FlexFilesActivity.importIntent(ctx)).setup().get();
+        org.robolectric.shadows.ShadowActivity sa = org.robolectric.Shadows.shadowOf(a);
+        android.content.Intent asked = sa.getNextStartedActivityForResult().intent;
+        assertEquals(android.content.Intent.ACTION_OPEN_DOCUMENT, asked.getAction());
+        sa.receiveResult(asked, android.app.Activity.RESULT_OK, new android.content.Intent().setData(uri));
+        android.app.AlertDialog d = (android.app.AlertDialog) org.robolectric.shadows.ShadowDialog.getLatestDialog();
+        d.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick();
+        idle(50);
+        assertEquals("Выбран", new FlexProfileStore(ctx).selected().name);
+    }
 }

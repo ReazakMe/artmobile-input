@@ -18,4 +18,9 @@
     <string name="flex_new">＋ Новый пустой профиль</string>
     <string name="flex_new_name">Новый профиль</string>
     <string name="flex_finish_editing_first">Сначала сохрани или отмени правку раскладки (кнопки вверху экрана)</string>
+    <string name="flex_paste">Вставить профиль из буфера телефона</string>
+    <string name="flex_files_leave">На время выбора файла стрим отключится. Игра на ПК продолжит работать, потом просто запусти стрим снова.</string>
+    <string name="flex_files_continue">Продолжить</string>
+    <string name="title_flex_import_file">Загрузить раскладку из файла</string>
+    <string name="summary_flex_import_file">Добавляет раскладку JSON и сразу её выбирает</string>
 </resources>

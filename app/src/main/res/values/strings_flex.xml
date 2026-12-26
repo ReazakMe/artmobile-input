@@ -18,4 +18,9 @@
     <string name="flex_new">New empty profile</string>
     <string name="flex_new_name">New profile</string>
     <string name="flex_finish_editing_first">Save or cancel the layout editing first (buttons at the top of the screen)</string>
+    <string name="flex_paste">Paste profile from the phone clipboard</string>
+    <string name="flex_files_leave">The stream will disconnect while you choose a file. The game on the PC keeps running, just start the stream again afterwards.</string>
+    <string name="flex_files_continue">Continue</string>
+    <string name="title_flex_import_file">Load layout from file</string>
+    <string name="summary_flex_import_file">Adds a JSON layout and selects it</string>
 </resources>

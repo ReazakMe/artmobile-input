@@ -453,6 +453,33 @@ public final class FlexProfile {
         return e;
     }
 
+    /** Holds the key and moves the mouse with the same finger. */
+    private static Element aimButton(float x, float y, float size, String label, String bind) {
+        Element e = button(x, y, size, label, bind);
+        e.drag = "mouse";
+        return e;
+    }
+
+    private static RadialItem item(String label, String bind, String mode) {
+        RadialItem it = new RadialItem(label, bind);
+        it.mode = mode;
+        return it;
+    }
+
+    private static Element radial(float x, float y, float size, String label, RadialItem... items) {
+        Element e = new Element();
+        e.type = "radial";
+        e.x = x;
+        e.y = y;
+        e.size = size;
+        e.label = label;
+        e.menuRadius = 0.32f;
+        for (RadialItem it : items) {
+            e.items.add(it);
+        }
+        return e;
+    }
+
     private static FlexProfile named(String name) {
         FlexProfile p = new FlexProfile();
         p.name = name;
@@ -580,6 +607,40 @@ public final class FlexProfile {
         d.elements.add(button(0.26f, 0.08f, 0.10f, "Alt+Tab", "LALT+TAB"));
         d.elements.add(button(0.34f, 0.08f, 0.09f, "Win+D", "LWIN+D"));
         list.add(d);
+
+        // 7. Dota 2: cursor in the middle, abilities are "hold = aim, lift = cast"
+        FlexProfile o = named("Dota 2");
+        o.opacity = 0.5f;
+        o.hitScale = 1.1f;
+        o.slideBetweenButtons = false;
+        o.elements.add(trackpad(0f, 0f, 1f, 1f, "mouse", 1.6f, "mouse:RIGHT", ""));
+        Element cam = floatingStick(0f, 0.22f, 0.19f, 0.70f, "keys", "Камера");
+        cam.up = "UP";
+        cam.down = "DOWN";
+        cam.left = "LEFT";
+        cam.right = "RIGHT";
+        cam.deadzone = 0.25f;
+        cam.radius = 0.12f;
+        o.elements.add(cam);
+        o.elements.add(aimButton(0.945f, 0.8f, 0.17f, "R", "R"));
+        o.elements.add(aimButton(0.86f, 0.88f, 0.145f, "Q", "Q"));
+        o.elements.add(aimButton(0.863f, 0.68f, 0.145f, "W", "W"));
+        o.elements.add(aimButton(0.945f, 0.59f, 0.145f, "E", "E"));
+        o.elements.add(aimButton(0.875f, 0.49f, 0.12f, "D", "D"));
+        o.elements.add(aimButton(0.95f, 0.41f, 0.12f, "F", "F"));
+        o.elements.add(aimButton(0.785f, 0.8f, 0.115f, "1", "Z"));
+        o.elements.add(aimButton(0.79f, 0.62f, 0.115f, "2", "X"));
+        o.elements.add(aimButton(0.805f, 0.45f, 0.115f, "3", "C"));
+        o.elements.add(aimButton(0.265f, 0.84f, 0.16f, "ЛКМ", "mouse:LEFT"));
+        o.elements.add(button(0.18f, 0.84f, 0.135f, "Атака", "A"));
+        o.elements.add(radial(0.245f, 0.62f, 0.14f, "Вещи", item("1", "Z", "click"), item("2", "X", "click"), item("3", "C", "click"), item("4", "V", "click"), item("5", "B", "click"), item("6", "N", "click"), item("Нейтр.", "G", "click"), item("ТП", "T", "click")));
+        o.elements.add(button(0.11f, 0.08f, 0.1f, "Герой", "F1"));
+        o.elements.add(button(0.17f, 0.08f, 0.1f, "Лавка", "F4"));
+        o.elements.add(button(0.23f, 0.08f, 0.1f, "Курьер", "F3"));
+        o.elements.add(button(0.77f, 0.08f, 0.1f, "Счёт", "TILDE"));
+        o.elements.add(radial(0.83f, 0.08f, 0.11f, "Прокач.", item("Q", "LCTRL+Q", "click"), item("W", "LCTRL+W", "click"), item("E", "LCTRL+E", "click"), item("R", "LCTRL+R", "click"), item("D", "LCTRL+D", "click"), item("F", "LCTRL+F", "click")));
+        o.elements.add(radial(0.888f, 0.08f, 0.11f, "Ещё", item("Стоп", "S", "click"), item("Держать", "H", "click"), item("Alt", "LALT", "toggle"), item("Shift", "LSHIFT", "toggle"), item("Чат", "ENTER", "click"), item("Esc", "ESC", "click")));
+        list.add(o);
 
         for (FlexProfile p : list) {
             p.compile();
