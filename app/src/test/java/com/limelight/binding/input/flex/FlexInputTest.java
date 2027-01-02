@@ -831,4 +831,52 @@ public class FlexInputTest {
         Context ctx = ApplicationProvider.getApplicationContext();
         assertTrue(com.limelight.preferences.PreferenceConfiguration.readPreferences(ctx).backgroundStream);
     }
+
+    @Test
+    public void tapOnMenuAtTheEdgeOnlyOpensIt() {
+        for (String name : new String[]{"Dota 2", "Hearts of Iron IV"}) {
+            FlexProfile p = preset(name);
+            for (FlexProfile.Element e : p.elements) {
+                if (!e.type.equals("radial")) {
+                    continue;
+                }
+                Rec rec = new Rec();
+                FlexInputView v = view(rec, p);
+                touch(v, MotionEvent.ACTION_DOWN, e.x * W, e.y * H);
+                touch(v, MotionEvent.ACTION_MOVE, e.x * W + 3, e.y * H + 2);
+                touch(v, MotionEvent.ACTION_UP, e.x * W + 3, e.y * H + 2);
+                idle(100);
+                assertTrue(name + " / " + e.label + " " + rec.keys, rec.keys.isEmpty());
+                // then a tap on the topmost choice picks the first one
+                float r = e.menuRadius * H, k = r * 1.1f;
+                float mx = Math.max(k, Math.min(W - k, e.x * W)), my = Math.max(k, Math.min(H - k, e.y * H));
+                touch(v, MotionEvent.ACTION_DOWN, mx, my - r * 0.66f);
+                touch(v, MotionEvent.ACTION_UP, mx, my - r * 0.66f);
+                idle(100);
+                assertFalse(name + " / " + e.label, rec.keys.isEmpty());
+            }
+        }
+    }
+
+    @Test
+    public void hoiTapSelectsHoldDragsABoxAndMenuPicks() {
+        Rec rec = new Rec();
+        FlexInputView v = view(rec, preset("Hearts of Iron IV"));
+        touch(v, MotionEvent.ACTION_DOWN, 1200, 500);
+        touch(v, MotionEvent.ACTION_UP, 1200, 500);
+        idle(100);
+        assertEquals("[+1, -1]", rec.mouse.toString());          // tap = left click
+        touch(v, MotionEvent.ACTION_DOWN, 1200, 500);
+        idle(450);
+        touch(v, MotionEvent.ACTION_MOVE, 1400, 600);             // selection box
+        assertEquals("+1", rec.mouse.get(2));
+        touch(v, MotionEvent.ACTION_UP, 1400, 600);
+        assertEquals("-1", rec.mouse.get(3));
+        // slide from "Планы" straight up: the first choice, front line = Z
+        float px = 0.222f * W, py = 0.42f * H;
+        touch(v, MotionEvent.ACTION_DOWN, px, py);
+        touch(v, MotionEvent.ACTION_MOVE, px, py - 0.25f * H);
+        touch(v, MotionEvent.ACTION_UP, px, py - 0.25f * H);
+        assertEquals("+5a/0", rec.keys.get(0));
+    }
 }

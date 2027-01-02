@@ -480,6 +480,11 @@ public final class FlexProfile {
         return e;
     }
 
+    private static Element menuRadius(float radius, Element menu) {
+        menu.menuRadius = radius;
+        return menu;
+    }
+
     private static FlexProfile named(String name) {
         FlexProfile p = new FlexProfile();
         p.name = name;
@@ -641,6 +646,108 @@ public final class FlexProfile {
         o.elements.add(radial(0.83f, 0.08f, 0.11f, "Прокач.", item("Q", "LCTRL+Q", "click"), item("W", "LCTRL+W", "click"), item("E", "LCTRL+E", "click"), item("R", "LCTRL+R", "click"), item("D", "LCTRL+D", "click"), item("F", "LCTRL+F", "click")));
         o.elements.add(radial(0.888f, 0.08f, 0.11f, "Ещё", item("Стоп", "S", "click"), item("Держать", "H", "click"), item("Alt", "LALT", "toggle"), item("Shift", "LSHIFT", "toggle"), item("Чат", "ENTER", "click"), item("Esc", "ESC", "click")));
         list.add(o);
+
+        // 8. Hearts of Iron IV: tap = left click, hold and move = selection box
+        FlexProfile h = named("Hearts of Iron IV");
+        h.opacity = 0.5f;
+        h.hitScale = 1.1f;
+        h.slideBetweenButtons = false;
+        h.elements.add(trackpad(0f, 0f, 1f, 1f, "mouse", 1.6f, "mouse:LEFT", ""));
+        Element pan = floatingStick(0f, 0.22f, 0.17f, 0.70f, "keys", "Карта");
+        pan.up = "UP";
+        pan.down = "DOWN";
+        pan.left = "LEFT";
+        pan.right = "RIGHT";
+        pan.deadzone = 0.25f;
+        pan.radius = 0.12f;
+        h.elements.add(pan);
+        h.elements.add(aimButton(0.07f, 0.84f, 0.17f, "ПКМ", "mouse:RIGHT"));
+        h.elements.add(button(0.158f, 0.87f, 0.13f, "Shift", "LSHIFT"));
+        h.elements.add(button(0.232f, 0.87f, 0.13f, "Ctrl", "LCTRL"));
+        h.elements.add(menuRadius(0.45f, radial(0.222f, 0.64f, 0.15f, "Страна",
+                item("Правит.", "Q", "click"),
+                item("Решения", "LSHIFT+Q", "click"),
+                item("Наука", "W", "click"),
+                item("Разведка", "LSHIFT+W", "click"),
+                item("Рынок", "E", "click"),
+                item("Офицеры", "LSHIFT+E", "click"),
+                item("Торговля", "R", "click"),
+                item("Стройка", "T", "click"),
+                item("Произв.", "Y", "click"),
+                item("Призыв", "U", "click"),
+                item("Снабж.", "I", "click"))));
+        h.elements.add(menuRadius(0.38f, radial(0.222f, 0.42f, 0.15f, "Планы",
+                item("Фронт", "Z", "click"),
+                item("Наступл.", "X", "click"),
+                item("Клин", "LSHIFT+X", "click"),
+                item("Отход", "C", "click"),
+                item("Гарнизон", "V", "click"),
+                item("Правка", "LALT", "toggle"),
+                item("Снять", "LCTRL+H", "click"),
+                item("Удалить", "DELETE", "click"))));
+        h.elements.add(button(0.94f, 0.84f, 0.18f, "Пауза", "SPACE"));
+        h.elements.add(button(0.855f, 0.74f, 0.115f, "Быстрее", "NUMPLUS"));
+        h.elements.add(button(0.855f, 0.9f, 0.115f, "Медл.", "NUMMINUS"));
+        h.elements.add(button(0.87f, 0.56f, 0.12f, "Дальше", "wheel:DOWN", "turbo"));
+        h.elements.add(button(0.87f, 0.4f, 0.12f, "Ближе", "wheel:UP", "turbo"));
+        h.elements.add(menuRadius(0.38f, radial(0.945f, 0.61f, 0.14f, "Войска",
+                item("Стоп", "H", "click"),
+                item("Половина", "S", "click"),
+                item("Перебр.", "B", "click"),
+                item("Учения", "K", "click"),
+                item("До конца", "LSHIFT+K", "click"),
+                item("Дивизии", "O", "click"),
+                item("Флот", "P", "click"),
+                item("Авиация", "L", "click"))));
+        h.elements.add(menuRadius(0.42f, radial(0.945f, 0.42f, 0.14f, "Группы",
+                item("1", "1", "click"),
+                item("2", "2", "click"),
+                item("3", "3", "click"),
+                item("4", "4", "click"),
+                item("5", "5", "click"),
+                item("Зап. 1", "LCTRL+1", "click"),
+                item("Зап. 2", "LCTRL+2", "click"),
+                item("Зап. 3", "LCTRL+3", "click"),
+                item("Зап. 4", "LCTRL+4", "click"),
+                item("Зап. 5", "LCTRL+5", "click"))));
+        h.elements.add(menuRadius(0.42f, radial(0.945f, 0.24f, 0.12f, "Авиа",
+                item("Превосх.", "Z", "click"),
+                item("Штурмов.", "X", "click"),
+                item("Перехват", "C", "click"),
+                item("Стратег.", "V", "click"),
+                item("Корабли", "B", "click"),
+                item("Порты", "J", "click"),
+                item("Снабж.", "LCTRL+R", "click"),
+                item("Новое", "N", "click"),
+                item("Слить", "G", "click"),
+                item("Раздел.", "D", "click"))));
+        h.elements.add(menuRadius(0.42f, radial(0.88f, 0.24f, 0.12f, "Флот",
+                item("Патруль", "Z", "click"),
+                item("Удар", "X", "click"),
+                item("Рейды", "C", "click"),
+                item("Конвой", "V", "click"),
+                item("Мины", "B", "click"),
+                item("Тралить", "LSHIFT+B", "click"),
+                item("Десант", "A", "click"),
+                item("В порт", "H", "click"),
+                item("Слить", "G", "click"),
+                item("Раздел.", "D", "click"))));
+        h.elements.add(menuRadius(0.42f, radial(0.815f, 0.24f, 0.12f, "Режим",
+                item("Обычный", "F1", "click"),
+                item("Флот", "F2", "click"),
+                item("Авиация", "F3", "click"),
+                item("Снабж.", "F4", "click"),
+                item("Рельеф", "F5", "click"),
+                item("Сопрот.", "F6", "click"),
+                item("Ресурсы", "F8", "click"),
+                item("Инфрастр.", "F9", "click"),
+                item("Альянсы", "F10", "click"),
+                item("Все", "LCTRL+F1", "click"))));
+        h.elements.add(button(0.11f, 0.1f, 0.1f, "Esc", "ESC"));
+        h.elements.add(button(0.17f, 0.1f, 0.1f, "Найти", "F"));
+        h.elements.add(button(0.23f, 0.1f, 0.1f, "Столица", "BACKSPACE"));
+        list.add(h);
+
 
         for (FlexProfile p : list) {
             p.compile();

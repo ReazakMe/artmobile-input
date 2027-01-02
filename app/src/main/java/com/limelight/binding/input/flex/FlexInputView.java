@@ -409,6 +409,8 @@ public class FlexInputView extends View {
         pointers.put(id, p);
 
         if (l.isRadial) {
+            l.baseX = x;
+            l.baseY = y;
             openRadial(l, p);
         } else if (l.isButton) {
             if (!l.el.drag.isEmpty() && l.owner == null) {
@@ -470,7 +472,10 @@ public class FlexInputView extends View {
         Live l = p.live;
 
         if (l.isRadial) {
-            if (l.menuPtr == p) {
+            // Near an edge the menu opens beside its button, so the finger may already be over
+            // a choice: a plain tap must not pick it, only a finger that really slides does
+            if (l.menuPtr == p && (l.hovered >= 0
+                    || dist(x, y, l.baseX, l.baseY) > MOUSE_SLOP_DP * density)) {
                 setHovered(l, radialIndex(l, x, y, false));
             }
         } else if (l.isButton && !l.el.drag.isEmpty()) {
